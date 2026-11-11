@@ -144,8 +144,10 @@ Gear icon in the toolbar (or the menu-bar item):
 
 ## Groups
 
-1. **Needs you** — awaiting your side and the other side has acted since
-   your last Asana action or last commit on the matched worktree.
+1. **Needs you** — assigned to you, awaiting your side, and the other side
+   has acted since your last Asana action or last commit on the matched
+   worktree. A matching worktree alone does not make a defect yours; one
+   assigned to someone else stays under their group with the `NEEDS YOU` tag.
 2. **Yours, in hand** — assigned to you, nothing new from the other side.
 3. **Unassigned, on our side**
 4. **Someone else's** (dimmed)

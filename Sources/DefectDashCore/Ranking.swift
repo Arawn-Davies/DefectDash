@@ -128,7 +128,9 @@ public enum Ranking {
             group = .closedOnBoard
         } else if awaiting == .theirs {
             group = .withThem
-        } else if needsYou && (assignedToMe || primary != nil) {
+        } else if needsYou && assignedToMe {
+            // Assignment on the board decides ownership. A matching worktree on its own does not: a
+            // colleague's branch checked out for review, or a fix handed off for retest, is not yours.
             group = .needsYou
         } else if assignedToMe {
             group = .yoursInHand
