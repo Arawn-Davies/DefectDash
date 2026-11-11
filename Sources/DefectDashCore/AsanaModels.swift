@@ -87,6 +87,48 @@ public struct AsanaStory: Codable, Sendable, Identifiable {
     }
 }
 
+/// A file attached to a task: form uploads, drag-and-drop files, and pictures pasted into the description
+/// or a comment all appear here. `downloadUrl` is a signed, expiring link on Asana's asset host.
+public struct AsanaAttachment: Codable, Sendable, Identifiable, Equatable {
+    public let gid: String
+    public var id: String { gid }
+    public let name: String
+    public let downloadUrl: String?
+    public let viewUrl: String?
+    public let resourceSubtype: String?   // "asana", "dropbox", "gdrive", "external", ...
+    public let size: Int?
+
+    public init(gid: String, name: String, downloadUrl: String?, viewUrl: String?, resourceSubtype: String?, size: Int?) {
+        self.gid = gid
+        self.name = name
+        self.downloadUrl = downloadUrl
+        self.viewUrl = viewUrl
+        self.resourceSubtype = resourceSubtype
+        self.size = size
+    }
+
+    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "heic", "heif", "webp", "tif", "tiff", "bmp"]
+
+    /// Judged by file extension; the viewer still copes when the bytes turn out not to be an image.
+    public var looksLikeImage: Bool {
+        Self.imageExtensions.contains((name as NSString).pathExtension.lowercased())
+    }
+
+    /// One list from several tasks' attachments (a defect's own task and the report it follows up), in the
+    /// order given. A task that references another task's upload gets an `external` entry with the same name
+    /// and no download link; such an entry is dropped when any entry of that name is downloadable. Duplicate
+    /// gids are kept once.
+    public static func merged(_ lists: [[AsanaAttachment]]) -> [AsanaAttachment] {
+        let all = lists.flatMap { $0 }
+        let downloadableNames = Set(all.filter { $0.downloadUrl != nil }.map(\.name))
+        var seen = Set<String>()
+        return all.filter { attachment in
+            guard seen.insert(attachment.gid).inserted else { return false }
+            return attachment.downloadUrl != nil || !downloadableNames.contains(attachment.name)
+        }
+    }
+}
+
 public enum AsanaError: Error, Equatable {
     case unauthorized
     case rateLimited(retryAfter: Int)

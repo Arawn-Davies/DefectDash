@@ -172,7 +172,8 @@ defectdash
 It reads the same settings as the app (defaults domain
 `io.github.arawn-davies.defectdash`) and the same Keychain token. When the
 login keychain is locked, as it usually is over SSH, set `ASANA_PAT` in the
-environment or pass `--token-file <path>`.
+environment or pass `--token-file <path>`; either of those is used instead
+of the Keychain, so neither can trigger a Keychain access prompt.
 
 Layout: grouped list on the left, detail on the right, status and key hints
 at the bottom. Keys: `j`/`k` move, `Enter` focuses the detail, `J`/`K` or
@@ -181,6 +182,21 @@ groups, `O` show other worktrees, `r` refresh, `o` open in Asana, `f` reveal
 in Finder, `t` open in the configured terminal, `c` copy the worktree path,
 `z` zoom the focused pane to full width, `y` copy the detail text, `?` help,
 `q` quit. `o`/`f`/`t`/`c`/`y` act on the machine running `defectdash`.
+
+### Attached images
+
+`i` opens the images attached to the selected defect in the detail pane:
+the tester's screenshots, files dropped on the task, and pictures pasted
+into the description or a comment, from the defect's own task and the
+report it follows up. `i`/`n` step forward, `p` back, `O` hands the image to
+the default app, `Esc` closes. The picture is drawn by the terminal through
+the kitty graphics protocol or iTerm2's inline images, so it works over SSH
+and involves no GPU work in `defectdash`. Terminal.app has neither; it shows
+a note and `O` still works. `DEFECTDASH_IMAGES=kitty|iterm2|none` overrides
+detection. Images are fetched on demand, decoded with ImageIO and downscaled
+to at most 1600 px on the longer side; nothing is written to disk unless
+you press `O`, which saves a PNG under
+`~/Library/Caches/io.github.arawn-davies.defectdash/images/`.
 
 Selecting text with the mouse in a two-pane layout grabs whole rows across
 both panes, because terminal selection is row-based. Press `z` to zoom the

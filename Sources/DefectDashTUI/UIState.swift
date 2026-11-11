@@ -10,7 +10,25 @@ enum Row {
 
 enum Focus: Equatable { case list, detail, filter, help }
 
-enum Command: Equatable { case none, quit, refresh, openAsana, finder, terminal, copyPath, copyDetail, toggleDimmed }
+enum Command: Equatable {
+    case none, quit, refresh, openAsana, finder, terminal, copyPath, copyDetail, toggleDimmed
+    /// Fetch the attachment lists for a defect and the report it follows up (the viewer was opened before they were known).
+    case loadAttachments(gid: String, sourceGid: String?)
+    /// Download and decode one image attachment.
+    case loadImage(AsanaAttachment)
+    /// Hand the current image to the OS default viewer (terminals without inline images).
+    case openImage
+}
+
+/// The inline image viewer, shown in the detail pane in place of the text.
+struct ImageViewer: Equatable {
+    /// Defect whose attachments are shown.
+    var gid: String
+    /// Index into the defect's image attachments.
+    var index = 0
+    /// Progress or error text; nil when the image is on screen.
+    var status: String? = "Loading attachments…"
+}
 
 /// All UI state; pure value type so it is easy to test. Rendering reads it, key handling mutates it.
 struct UIState {
@@ -35,7 +53,30 @@ struct UIState {
     /// Gid of the selected defect; nil = first item.
     var selectedGid: String?
 
+    var viewer: ImageViewer?
+    /// What the terminal can draw; set once at startup, read by the renderer for its fallback message.
+    var imageProtocol: ImageProtocol = .none
+    /// Attachment lists fetched this session, by defect gid. Kept across refreshes; `r` with the viewer open re-fetches.
+    var attachments: [String: [AsanaAttachment]] = [:]
+    /// Decoded images, by attachment gid.
+    var images: [String: LoadedImage] = [:]
+
     // MARK: Derived
+
+    /// Downloadable image attachments of the defect in the viewer, nil until the list has been fetched.
+    var viewerAttachments: [AsanaAttachment]? {
+        guard let viewer else { return nil }
+        return attachments[viewer.gid]?.filter { $0.looksLikeImage && $0.downloadUrl != nil }
+    }
+
+    var viewerAttachment: AsanaAttachment? {
+        guard let viewer, let list = viewerAttachments, list.indices.contains(viewer.index) else { return nil }
+        return list[viewer.index]
+    }
+
+    var viewerImage: LoadedImage? {
+        viewerAttachment.flatMap { images[$0.gid] }
+    }
 
     var visibleItems: [WorkItem] {
         let needle = filter.trimmingCharacters(in: .whitespaces).lowercased()
@@ -76,6 +117,7 @@ struct UIState {
     // MARK: Mutations
 
     mutating func move(by delta: Int) {
+        viewer = nil
         let visible = visibleItems
         guard !visible.isEmpty else { return }
         let current = selectedItem.flatMap { s in visible.firstIndex { $0.id == s.id } } ?? 0
@@ -86,22 +128,123 @@ struct UIState {
 
     mutating func jump(to tier: Tier) {
         guard let first = visibleItems.first(where: { $0.group == tier }) else { return }
+        viewer = nil
         selectedGid = first.id
         detailScroll = 0
     }
 
     mutating func selectFirst() {
+        viewer = nil
         selectedGid = visibleItems.first?.id
         detailScroll = 0
     }
 
     mutating func selectLast() {
+        viewer = nil
         selectedGid = visibleItems.last?.id
         detailScroll = 0
     }
 
+    // MARK: Image viewer
+
+    /// Opens the viewer on the selected defect, or steps `delta` images when it is already open (wrapping).
+    /// Returns what still has to be fetched.
+    mutating func stepViewer(by delta: Int) -> Command {
+        if viewer == nil {
+            guard let item = selectedItem else { return .none }
+            viewer = ImageViewer(gid: item.id)
+            if attachments[item.id] == nil { return .loadAttachments(gid: item.id, sourceGid: item.defect.sourceGid) }
+        } else if let list = viewerAttachments, !list.isEmpty, delta != 0 {
+            viewer!.index = ((viewer!.index + delta) % list.count + list.count) % list.count
+        }
+        return ensureViewerImage()
+    }
+
+    mutating func closeViewer() {
+        viewer = nil
+    }
+
+    /// Sets the viewer's status from what is cached and returns the fetch still needed, if any.
+    private mutating func ensureViewerImage() -> Command {
+        guard viewer != nil else { return .none }
+        guard let list = viewerAttachments else {
+            viewer!.status = "Loading attachments…"
+            return .none
+        }
+        guard !list.isEmpty else {
+            let total = attachments[viewer!.gid]?.count ?? 0
+            viewer!.status = total == 0 ? "No attachments on this defect." : "No downloadable image attachments (\(total) other file\(total == 1 ? "" : "s"))."
+            return .none
+        }
+        viewer!.index = min(viewer!.index, list.count - 1)
+        let attachment = list[viewer!.index]
+        if images[attachment.gid] != nil {
+            viewer!.status = nil
+            return .none
+        }
+        viewer!.status = "Loading \(attachment.name)…"
+        return .loadImage(attachment)
+    }
+
+    mutating func applyAttachments(gid: String, result: Result<[AsanaAttachment], any Error>) -> Command {
+        switch result {
+        case let .success(list):
+            attachments[gid] = list
+            return viewer?.gid == gid ? ensureViewerImage() : .none
+        case let .failure(error):
+            if viewer?.gid == gid { viewer!.status = "Attachments: \(describe(error))" }
+            return .none
+        }
+    }
+
+    mutating func applyImage(attachmentGid: String, result: Result<LoadedImage, any Error>) {
+        switch result {
+        case let .success(image):
+            images[attachmentGid] = image
+            if viewerAttachment?.gid == attachmentGid { viewer!.status = nil }
+        case let .failure(error):
+            if viewerAttachment?.gid == attachmentGid { viewer!.status = "Image: \(describe(error))" }
+        }
+    }
+
+    private func describe(_ error: any Error) -> String {
+        switch error {
+        case AsanaError.unauthorized: "Asana rejected the token (401)"
+        case let AsanaError.http(code, message): "HTTP \(code) \(message)"
+        case let AsanaError.transport(message): message
+        case ImageTranscoder.Failure.notAnImage: "not an image this machine can decode"
+        case ImageTranscoder.Failure.encodeFailed: "could not re-encode as PNG"
+        default: error.localizedDescription
+        }
+    }
+
+    /// Keys while the viewer is open. nil means the key closed the viewer and should be handled normally.
+    private mutating func applyInViewer(_ key: Key) -> Command? {
+        switch key {
+        case .char("i"), .char("n"), .char("]"), .right, .char("l"): return stepViewer(by: 1)
+        case .char("I"), .char("p"), .char("["), .left: return stepViewer(by: -1)
+        // `Command.none` spelled out: a bare `.none` here would be `Optional.none` and fall through to the list keys.
+        case .escape, .char("h"), .char("q"): closeViewer(); return Command.none
+        case .char("O"): return .openImage
+        case .char("z"): zoom.toggle(); return Command.none
+        case .char("r"):
+            if let gid = viewer?.gid {
+                attachments[gid] = nil
+                viewer!.index = 0
+                return .loadAttachments(gid: gid, sourceGid: items.first { $0.id == gid }?.defect.sourceGid)
+            }
+            return Command.none
+        case .ctrlC: return .quit
+        case .char("?"): closeViewer(); focus = .help; return Command.none
+        default: closeViewer(); return nil
+        }
+    }
+
     /// Applies a key and returns the side-effecting command the loop must run.
     mutating func apply(_ key: Key) -> Command {
+        if viewer != nil, focus == .list || focus == .detail, let command = applyInViewer(key) {
+            return command
+        }
         switch focus {
         case .filter:
             switch key {
@@ -133,6 +276,7 @@ struct UIState {
         case .char("t"): return .terminal
         case .char("c"): return .copyPath
         case .char("y"): return .copyDetail
+        case .char("i"): return stepViewer(by: 0)
         case .char("z"): zoom.toggle()
         case .char("d"):
             hideDimmed.toggle()

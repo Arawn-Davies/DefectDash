@@ -6,36 +6,73 @@ enum Render {
     static let minCols = 60
     static let minRows = 16
 
-    static func frame(state: UIState, cols: Int, rows: Int, now: Date = Date()) -> Screen {
-        let screen = Screen(cols: cols, rows: rows)
-        guard cols >= minCols, rows >= minRows else {
-            screen.put(x: 0, y: 0, "Terminal too small (need \(minCols)x\(minRows))", style: .bold)
-            return screen
-        }
+    /// Where the panes go for a given state and size. nil when the terminal is too small.
+    struct Layout: Equatable {
+        var list: CellRect?
+        var detail: CellRect?
+        var bodyBottom: Int
+    }
 
+    static func layout(state: UIState, cols: Int, rows: Int) -> Layout? {
+        guard cols >= minCols, rows >= minRows else { return nil }
         let bodyTop = 2
         let bodyBottom = rows - 3   // exclusive; rows-3 is the bottom rule, rows-2 status, rows-1 hints
         let bodyHeight = bodyBottom - bodyTop
+        if state.zoom {
+            let full = CellRect(x: 0, y: bodyTop, width: cols, height: bodyHeight)
+            return state.focus == .detail
+                ? Layout(list: nil, detail: full, bodyBottom: bodyBottom)
+                : Layout(list: full, detail: nil, bodyBottom: bodyBottom)
+        }
+        let leftWidth = min(64, max(36, cols * 38 / 100))
+        let rightX = leftWidth + 1
+        return Layout(list: CellRect(x: 0, y: bodyTop, width: leftWidth, height: bodyHeight),
+                      detail: CellRect(x: rightX, y: bodyTop, width: cols - rightX, height: bodyHeight),
+                      bodyBottom: bodyBottom)
+    }
+
+    /// Rows of the viewer's header above the picture.
+    static let viewerHeaderRows = 2
+
+    /// The cells available to the inline image: the detail pane minus its header, or nil when the viewer is not
+    /// showing a loaded image (closed, still loading, pane hidden by zoom, help overlay up).
+    static func imageArea(state: UIState, cols: Int, rows: Int) -> CellRect? {
+        guard state.viewer != nil, state.viewerImage != nil, state.focus != .help,
+              let detail = layout(state: state, cols: cols, rows: rows)?.detail else { return nil }
+        let area = CellRect(x: detail.x + 1, y: detail.y + viewerHeaderRows,
+                            width: detail.width - 2, height: detail.height - viewerHeaderRows)
+        return area.width > 0 && area.height > 0 ? area : nil
+    }
+
+    static func frame(state: UIState, cols: Int, rows: Int, now: Date = Date()) -> Screen {
+        let screen = Screen(cols: cols, rows: rows)
+        guard let layout = layout(state: state, cols: cols, rows: rows) else {
+            screen.put(x: 0, y: 0, "Terminal too small (need \(minCols)x\(minRows))", style: .bold)
+            return screen
+        }
+        let bodyTop = 2
+        let bodyBottom = layout.bodyBottom
 
         drawTitle(state, screen: screen, cols: cols, now: now)
-        if state.zoom {
+        if let list = layout.list, let detail = layout.detail {
+            let leftWidth = list.width
+            screen.put(x: 0, y: 1, String(repeating: "─", count: leftWidth) + "┬" + String(repeating: "─", count: detail.width), style: .dimmed)
+            for y in bodyTop..<bodyBottom { screen.put(x: leftWidth, y: y, "│", style: .dimmed) }
+            screen.put(x: 0, y: bodyBottom, String(repeating: "─", count: leftWidth) + "┴" + String(repeating: "─", count: detail.width), style: .dimmed)
+        } else {
             // One pane, full width: a terminal's row-based selection then copies only that pane's text.
             screen.put(x: 0, y: 1, String(repeating: "─", count: cols), style: .dimmed)
             screen.put(x: 0, y: bodyBottom, String(repeating: "─", count: cols), style: .dimmed)
-            if state.focus == .detail {
-                drawDetail(state, screen: screen, x: 0, y: bodyTop, width: cols, height: bodyHeight, now: now)
+        }
+        if let list = layout.list {
+            drawList(state, screen: screen, x: list.x, y: list.y, width: list.width, height: list.height, now: now)
+        }
+        if let detail = layout.detail {
+            if state.viewer != nil {
+                drawViewer(state, screen: screen, x: detail.x, y: detail.y, width: detail.width, height: detail.height)
             } else {
-                drawList(state, screen: screen, x: 0, y: bodyTop, width: cols, height: bodyHeight, now: now)
+                drawDetail(state, screen: screen, x: detail.x, y: detail.y, width: detail.width, height: detail.height, now: now)
             }
-        } else {
-            let leftWidth = min(64, max(36, cols * 38 / 100))
-            let rightX = leftWidth + 1
-            let rightWidth = cols - rightX
-            screen.put(x: 0, y: 1, String(repeating: "─", count: leftWidth) + "┬" + String(repeating: "─", count: rightWidth), style: .dimmed)
-            for y in bodyTop..<bodyBottom { screen.put(x: leftWidth, y: y, "│", style: .dimmed) }
-            screen.put(x: 0, y: bodyBottom, String(repeating: "─", count: leftWidth) + "┴" + String(repeating: "─", count: rightWidth), style: .dimmed)
-            drawList(state, screen: screen, x: 0, y: bodyTop, width: leftWidth, height: bodyHeight, now: now)
-            drawDetail(state, screen: screen, x: rightX, y: bodyTop, width: rightWidth, height: bodyHeight, now: now)
         }
         drawStatus(state, screen: screen, y: rows - 2, cols: cols, now: now)
         drawHints(state, screen: screen, y: rows - 1, cols: cols)
@@ -107,12 +144,37 @@ enum Render {
         }
     }
 
+    /// Header for the inline image; the picture itself is emitted by the main loop after the frame.
+    private static func drawViewer(_ s: UIState, screen: Screen, x: Int, y: Int, width: Int, height: Int) {
+        guard let viewer = s.viewer else { return }
+        let w = max(1, width - 2)
+        var title = "Images"
+        if let list = s.viewerAttachments, let attachment = s.viewerAttachment {
+            var parts = ["\(viewer.index + 1)/\(list.count)", attachment.name]
+            if let image = s.viewerImage { parts.append("\(image.width)×\(image.height)") }
+            if let size = attachment.size { parts.append(TUIFormat.bytes(size)) }
+            title = parts.joined(separator: "  ")
+        }
+        screen.put(x: x + 1, y: y, TextLayout.truncate(title, width: w), style: .fg(.cyan, bold: true))
+        screen.put(x: x + 1, y: y + 1, TextLayout.truncate(" i/n next  p prev  O open  Esc close", width: w), style: .dimmed)
+        if let status = viewer.status {
+            for (i, line) in TextLayout.wrap(status, width: w).prefix(max(0, height - viewerHeaderRows)).enumerated() {
+                screen.put(x: x + 1, y: y + viewerHeaderRows + i, line, style: status.hasPrefix("Loading") ? .dimmed : .fg(.red))
+            }
+        } else if s.imageProtocol == .none {
+            let text = "This terminal has no inline image support (kitty or iTerm2 needed). Press O to open the image in the default app."
+            for (i, line) in TextLayout.wrap(text, width: w).enumerated() {
+                screen.put(x: x + 1, y: y + viewerHeaderRows + i, line, style: .fg(.yellow))
+            }
+        }
+    }
+
     private static func drawDetail(_ s: UIState, screen: Screen, x: Int, y: Int, width: Int, height: Int, now: Date) {
         guard let item = s.selectedItem else {
             screen.put(x: x + 1, y: y + 1, "Select a defect with j/k; Enter focuses this pane.", style: .dimmed)
             return
         }
-        let lines = DetailText.lines(for: item, width: width - 2, now: now)
+        let lines = DetailText.lines(for: item, attachments: s.attachments[item.id], width: width - 2, now: now)
         let maxScroll = max(0, lines.count - height)
         let scroll = min(s.detailScroll, maxScroll)
         for (i, line) in lines.dropFirst(scroll).prefix(height).enumerated() {
@@ -152,9 +214,9 @@ enum Render {
 
     private static func drawHints(_ s: UIState, screen: Screen, y: Int, cols: Int) {
         let candidates = [
-            " j/k move  Enter detail  1-6 group  / filter  d dimmed  O other  z zoom  y yank  r refresh  o asana  f finder  t term  c copy  ? help  q quit",
-            " j/k move  Enter detail  / filter  d dimmed  z zoom  y yank  r refresh  o asana  t term  ? help  q quit",
-            " j/k  Enter  / filter  z zoom  r refresh  ? help  q quit",
+            " j/k move  Enter detail  1-6 group  / filter  d dimmed  O other  i image  z zoom  y yank  r refresh  o asana  f finder  t term  c copy  ? help  q quit",
+            " j/k move  Enter detail  / filter  d dimmed  i image  z zoom  y yank  r refresh  o asana  t term  ? help  q quit",
+            " j/k  Enter  / filter  i image  z zoom  r refresh  ? help  q quit",
         ]
         let hints = candidates.first { $0.count <= cols } ?? candidates[candidates.count - 1]
         screen.put(x: 0, y: y, TextLayout.pad(hints, width: cols), style: .dimmed)
@@ -172,7 +234,11 @@ enum Render {
             " o                 open in Asana           f            reveal in Finder",
             " t                 open in terminal        c            copy worktree path",
             " z                 zoom the focused pane   y            copy the detail text",
-            " ?                 this help               q, Ctrl-C    quit",
+            " i                 view attached images    ?            this help",
+            " q, Ctrl-C         quit",
+            "",
+            " Image viewer: i / n next, p previous, O open in the default app, Esc closes.",
+            " Pictures need kitty or iTerm2 (also over SSH); DEFECTDASH_IMAGES=kitty|iterm2|none overrides.",
             "",
             " Selecting text: zoom (z) so the pane fills the width, or use your terminal's",
             " rectangular selection (Option-drag in kitty, iTerm2 and Terminal).",

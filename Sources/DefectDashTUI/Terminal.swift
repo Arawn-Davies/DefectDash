@@ -62,6 +62,14 @@ final class Terminal: @unchecked Sendable {
         return (80, 24)
     }
 
+    /// One cell's size in pixels, from the window's pixel size (kitty and iTerm2 report it, and ssh forwards
+    /// it). Zero when the terminal does not say; callers fall back to a 1:2 cell.
+    var cellPixels: (width: Int, height: Int) {
+        var ws = winsize()
+        guard ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0, ws.ws_col > 0, ws.ws_row > 0 else { return (0, 0) }
+        return (Int(ws.ws_xpixel) / Int(ws.ws_col), Int(ws.ws_ypixel) / Int(ws.ws_row))
+    }
+
     func write(_ string: String) {
         var data = Array(string.utf8)
         var offset = 0

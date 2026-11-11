@@ -8,7 +8,7 @@ struct StyledLine {
 
 /// Builds the right-hand pane as wrapped, styled lines.
 enum DetailText {
-    static func lines(for item: WorkItem, width: Int, now: Date = Date()) -> [StyledLine] {
+    static func lines(for item: WorkItem, attachments: [AsanaAttachment]? = nil, width: Int, now: Date = Date()) -> [StyledLine] {
         let d = item.defect
         let w = max(10, width)
         var out: [StyledLine] = []
@@ -51,6 +51,18 @@ enum DetailText {
                 let when = repo.lastCommitAt.map { " \(TUIFormat.dateTime($0))" } ?? ""
                 wrapped("\(repo.label)  \(repo.branch ?? "detached")  \(TUIFormat.repoSummary(repo, now: now))\(when)\(commit)",
                         style: repo.error == nil ? .plain : .fg(.red), indent: 2)
+            }
+        }
+
+        // Attachments (only once fetched; `i` fetches them)
+        if let attachments {
+            section(attachments.isEmpty ? "Attachments: none" : "Attachments (\(attachments.count))")
+            for a in attachments {
+                var parts = [a.name]
+                if let size = a.size { parts.append(TUIFormat.bytes(size)) }
+                if a.looksLikeImage { parts.append("image · i to view") }
+                else if let kind = a.resourceSubtype, kind != "asana" { parts.append(kind) }
+                wrapped(parts.joined(separator: " · "), style: a.looksLikeImage ? .plain : .dimmed, indent: 2)
             }
         }
 
@@ -100,6 +112,14 @@ enum TUIFormat {
         case ..<86_400: return "\(Int(seconds / 3600))h"
         case ..<(14 * 86_400): return "\(Int(seconds / 86_400))d"
         default: return "\(Int(seconds / (7 * 86_400)))w"
+        }
+    }
+
+    static func bytes(_ n: Int) -> String {
+        switch n {
+        case ..<1024: "\(n) B"
+        case ..<(1024 * 1024): "\(n / 1024) KB"
+        default: String(format: "%.1f MB", Double(n) / (1024 * 1024))
         }
     }
 

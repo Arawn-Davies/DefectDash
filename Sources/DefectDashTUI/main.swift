@@ -12,9 +12,12 @@ if arguments.contains("--help") || arguments.contains("-h") {
     usage: defectdash [--token-file <path>]
 
     Reads the same settings as the DefectDash app (defaults domain \(Settings.bundleIdentifier)) and the same
-    Keychain token. Token lookup order: Keychain, $\(TokenSource.environmentKey), --token-file.
+    Keychain token. Token lookup order: --token-file, $\(TokenSource.environmentKey), then the Keychain.
     Keys: j/k move · Enter detail · 1-6 group · / filter · d dimmed · O other worktrees · z zoom pane
-          y copy detail · r refresh · o asana · f finder · t terminal · c copy path · ? help · q quit
+          i view attached images · y copy detail · r refresh · o asana · f finder · t terminal · c copy path
+          ? help · q quit
+    Images are drawn inline in kitty and iTerm2 (also over SSH); \(ImageProtocol.overrideKey)=kitty|iterm2|none overrides
+    detection. Elsewhere O in the viewer opens the image in the default app.
     The last refresh is cached in ~/Library/Caches/\(Settings.bundleIdentifier)/ and shown at startup.
     """)
     exit(0)
@@ -70,8 +73,46 @@ func perform(_ command: Command) -> Bool {
         if let wt = state.selectedItem?.primaryWorktree { Shell.run(["/usr/bin/pbcopy"], stdin: wt.path.path) }
     case .copyDetail:
         if let item = state.selectedItem {
-            let text = DetailText.lines(for: item, width: 100).map(\.text).joined(separator: "\n")
+            let text = DetailText.lines(for: item, attachments: state.attachments[item.id], width: 100).map(\.text).joined(separator: "\n")
             Shell.run(["/usr/bin/pbcopy"], stdin: text + "\n")
+        }
+    case let .loadAttachments(gid, sourceGid):
+        // The report the defect follows up holds the original upload; the follow-up task holds only an
+        // external pointer to it plus whatever was attached since. Both lists, report first.
+        let cont = continuation
+        Task.detached {
+            do {
+                async let own = asana.attachments(forTask: gid)
+                var source: [AsanaAttachment] = []
+                if let sourceGid { source = try await asana.attachments(forTask: sourceGid) }
+                cont.yield(.attachments(gid: gid, .success(AsanaAttachment.merged([source, try await own]))))
+            } catch {
+                cont.yield(.attachments(gid: gid, .failure(error)))
+            }
+        }
+    case let .loadImage(attachment):
+        guard let url = attachment.downloadUrl.flatMap(URL.init(string:)) else { break }
+        let cont = continuation
+        Task.detached {
+            do {
+                let bytes = try await asana.download(url)
+                cont.yield(.image(attachmentGid: attachment.gid, .success(try ImageTranscoder.png(from: bytes))))
+            } catch {
+                cont.yield(.image(attachmentGid: attachment.gid, .failure(error)))
+            }
+        }
+    case .openImage:
+        if let attachment = state.viewerAttachment, let image = state.viewerImage {
+            let dir = RefreshCache.defaultURL.deletingLastPathComponent().appending(path: "images", directoryHint: .isDirectory)
+            let file = dir.appending(path: "\(attachment.gid).png")
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                try image.png.write(to: file, options: [.atomic])
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+                Shell.run(["/usr/bin/open", file.path])
+            } catch {
+                state.viewer?.status = "Could not write \(file.path): \(error.localizedDescription)"
+            }
         }
     }
     return true
@@ -80,10 +121,13 @@ func perform(_ command: Command) -> Bool {
 // MARK: - Main loop
 
 let pipeline = RefreshPipeline()
+let asana: any AsanaAPI = AsanaClient(pat: token)
 let palette = Palette.detect()
+let imageProtocol = ImageProtocol.detect()
 var state = UIState()
 state.hideDimmed = settings.hideDimmed
 state.refreshMinutes = settings.refreshMinutes
+state.imageProtocol = imageProtocol
 if let cached = RefreshCache.load() { state.applyCache(cached) }   // something on screen before the first refresh
 var lastRefreshStarted: Date? = nil
 
@@ -108,10 +152,33 @@ func startRefresh() {
     }
 }
 
+/// kitty image ids by attachment gid: the bytes go over once, later frames only place them.
+var kittyIDs: [String: UInt32] = [:]
+var nextKittyID: UInt32 = 1
+var imageOnScreen = false
+
 @MainActor
 func draw() {
     let size = terminal.size
-    terminal.write(Render.frame(state: state, cols: size.cols, rows: size.rows).render(palette: palette))
+    var out = ""
+    if imageOnScreen { out += imageProtocol.clear() }
+    imageOnScreen = false
+    out += Render.frame(state: state, cols: size.cols, rows: size.rows).render(palette: palette)
+    if imageProtocol != .none, let image = state.viewerImage, let attachment = state.viewerAttachment,
+       let area = Render.imageArea(state: state, cols: size.cols, rows: size.rows) {
+        let cell = terminal.cellPixels
+        let box = ImageProtocol.fit(imageWidth: image.width, imageHeight: image.height, area: area,
+                                    cellWidth: cell.width, cellHeight: cell.height)
+        var transmit = false
+        if kittyIDs[attachment.gid] == nil {
+            kittyIDs[attachment.gid] = nextKittyID
+            nextKittyID += 1
+            transmit = true
+        }
+        out += imageProtocol.show(image: image, in: box, kittyID: kittyIDs[attachment.gid]!, transmit: transmit)
+        imageOnScreen = true
+    }
+    terminal.write(out)
 }
 
 terminal.enterRawMode()
@@ -144,9 +211,14 @@ loop: for await event in events {
         case let .failure(e as AsanaError): state.banner = "\(e)"
         case let .failure(e): state.banner = e.localizedDescription
         }
+    case let .attachments(gid, result):
+        _ = perform(state.applyAttachments(gid: gid, result: result))
+    case let .image(attachmentGid, result):
+        state.applyImage(attachmentGid: attachmentGid, result: result)
     }
     draw()
 }
 
+terminal.write(imageProtocol.clear(freeData: true))
 terminal.restore()
 exit(0)

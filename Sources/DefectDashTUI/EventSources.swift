@@ -7,6 +7,8 @@ enum Event: Sendable {
     case resize
     case tick
     case refreshed(Result<RefreshResult, any Error>)
+    case attachments(gid: String, Result<[AsanaAttachment], any Error>)
+    case image(attachmentGid: String, Result<LoadedImage, any Error>)
 }
 
 /// Produces the TUI's event stream from stdin, SIGWINCH and a clock. Lives outside `main.swift` so none of
