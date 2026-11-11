@@ -82,8 +82,9 @@ open /Applications/DefectDash.app
 ```
 
 On first launch the Settings sheet opens: paste your Asana token, set the
-section gid and board vocabulary (below), save. macOS asks once whether the
-app may read the token from the Keychain; choose **Always Allow**.
+section gid and board vocabulary (below), save. The token is written to
+`~/Library/Application Support/io.github.arawn-davies.defectdash/asana-pat`
+with mode 0600; nothing asks for permission, then or later.
 
 ## Build and run
 
@@ -95,12 +96,12 @@ make run         # make app, then open the bundle
 
 ## One-time setup
 
-### 1. Code-signing certificate (recommended when building yourself)
+### 1. Code-signing certificate (optional)
 
-Ad-hoc signatures change on every build, so the Keychain would ask for
-permission to read the Asana token after each rebuild, and "Always Allow"
-does not stick. A self-signed certificate gives the binaries a stable
-identity:
+Builds are ad-hoc signed unless a self-signed certificate is available, in
+which case they carry a stable identity across rebuilds. Nothing in the app
+depends on it any more (the token is not in the Keychain), so skip this
+unless you want the stable identity:
 
 ```sh
 scripts/make-dev-cert.sh      # creates and trusts "DefectDash Dev" in the login keychain
@@ -125,10 +126,19 @@ make app
 make import-pat PAT_FILE=~/asana-token.txt
 ```
 
-The binary reads the file itself and stores the token in the login Keychain
-(service `io.github.arawn-davies.defectdash`, account `asana-pat`). The token
-is never printed, logged or written anywhere else, and it is not part of
-this repository.
+The binary reads the file itself and writes the token to
+`~/Library/Application Support/io.github.arawn-davies.defectdash/asana-pat`
+(directory 0700, file 0600). The token is never printed, logged or written
+anywhere else, and it is not part of this repository. **Remove token** in
+Settings deletes the file.
+
+Why a file and not the Keychain: a login-keychain item is gated by an
+access list keyed on the reading binary's code hash, so every rebuild,
+every upgrade and the separate terminal binary trigger an "allow access"
+dialog, "Always Allow" covers one build only, and over SSH the dialog cannot
+appear at all. The Data Protection keychain avoids that but needs an
+Apple-issued signing certificate. A 0600 file is readable by exactly the
+processes that can already read your SSH keys.
 
 ### 3. Settings
 
@@ -170,10 +180,9 @@ defectdash
 ```
 
 It reads the same settings as the app (defaults domain
-`io.github.arawn-davies.defectdash`) and the same Keychain token. When the
-login keychain is locked, as it usually is over SSH, set `ASANA_PAT` in the
-environment or pass `--token-file <path>`; either of those is used instead
-of the Keychain, so neither can trigger a Keychain access prompt.
+`io.github.arawn-davies.defectdash`) and the same stored token, so it works
+over SSH with no prompts. `ASANA_PAT` in the environment or
+`--token-file <path>` override the stored token.
 
 Layout: grouped list on the left, detail on the right, status and key hints
 at the bottom. Keys: `j`/`k` move, `Enter` focuses the detail, `J`/`K` or

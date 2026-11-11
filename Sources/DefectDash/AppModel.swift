@@ -19,13 +19,13 @@ final class AppModel {
     var lastTimings: [(phase: String, seconds: TimeInterval)] = []
 
     let settings: Settings
-    let keychain: KeychainStore
+    let tokenStore: TokenFileStore
     private let pipeline: RefreshPipeline
     private var timer: Task<Void, Never>?
 
-    init(settings: Settings = .shared, keychain: KeychainStore = KeychainStore(), git: GitRunning = ProcessGitRunner()) {
+    init(settings: Settings = .shared, tokenStore: TokenFileStore = TokenFileStore(), git: GitRunning = ProcessGitRunner()) {
         self.settings = settings
-        self.keychain = keychain
+        self.tokenStore = tokenStore
         self.pipeline = RefreshPipeline(git: git)
     }
 
@@ -58,9 +58,9 @@ final class AppModel {
 
         let token: String?
         do {
-            token = try keychain.load()
+            token = try tokenStore.load()
         } catch {
-            banner = "Keychain: \(error)"
+            banner = "\(error)"
             needsSettings = true
             return
         }

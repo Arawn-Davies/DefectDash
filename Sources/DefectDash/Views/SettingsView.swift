@@ -31,7 +31,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             Form {
                 Section("Asana") {
-                    SecureField("Personal access token", text: $pat, prompt: Text(hasStoredToken ? "stored in Keychain (leave blank to keep)" : "paste your token"))
+                    SecureField("Personal access token", text: $pat, prompt: Text(hasStoredToken ? "stored (leave blank to keep)" : "paste your token"))
                     HStack {
                         Button(testing ? "Testing…" : "Test") { Task { await test() } }
                             .disabled(testing || (pat.isEmpty && !hasStoredToken))
@@ -105,7 +105,7 @@ struct SettingsView: View {
         relayPattern = b.relayPattern
         terminalBundleID = TerminalApp.installed.contains { $0.bundleID == s.terminalBundleID }
             ? s.terminalBundleID : Settings.defaultTerminalBundleID
-        hasStoredToken = ((try? model.keychain.load()) ?? nil).map { !$0.isEmpty } ?? false
+        hasStoredToken = ((try? model.tokenStore.load()) ?? nil).map { !$0.isEmpty } ?? false
     }
 
     private func save() {
@@ -130,7 +130,7 @@ struct SettingsView: View {
         let token = pat.trimmingCharacters(in: .whitespacesAndNewlines)
         if !token.isEmpty {
             do {
-                try model.keychain.save(token)
+                try model.tokenStore.save(token)
             } catch {
                 tokenStatus = "\(error)"
                 return
@@ -143,7 +143,7 @@ struct SettingsView: View {
 
     private func removeToken() {
         do {
-            try model.keychain.delete()
+            try model.tokenStore.delete()
             hasStoredToken = false
             tokenStatus = "Token removed."
         } catch {
@@ -155,7 +155,7 @@ struct SettingsView: View {
         testing = true
         defer { testing = false }
         let token = pat.trimmingCharacters(in: .whitespacesAndNewlines)
-        let candidate = token.isEmpty ? ((try? model.keychain.load()) ?? nil) : token
+        let candidate = token.isEmpty ? ((try? model.tokenStore.load()) ?? nil) : token
         guard let candidate, !candidate.isEmpty else {
             tokenStatus = "No token to test."
             return

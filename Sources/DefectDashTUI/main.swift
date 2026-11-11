@@ -12,7 +12,8 @@ if arguments.contains("--help") || arguments.contains("-h") {
     usage: defectdash [--token-file <path>]
 
     Reads the same settings as the DefectDash app (defaults domain \(Settings.bundleIdentifier)) and the same
-    Keychain token. Token lookup order: --token-file, $\(TokenSource.environmentKey), then the Keychain.
+    stored token. Token lookup order: --token-file, $\(TokenSource.environmentKey), then the token the app
+    stored in ~/Library/Application Support/\(Settings.bundleIdentifier)/asana-pat.
     Keys: j/k move · Enter detail · 1-6 group · / filter · d dimmed · O other worktrees · z zoom pane
           i view attached images · y copy detail · r refresh · o asana · f finder · t terminal · c copy path
           ? help · q quit
@@ -37,7 +38,7 @@ guard terminal.isTTY else {
 let settings = Settings.sharedDomain
 let token: String
 do {
-    guard let resolved = try TokenSource.resolve(keychain: { try KeychainStore().load() },
+    guard let resolved = try TokenSource.resolve(stored: { try TokenFileStore().load() },
                                                  environment: ProcessInfo.processInfo.environment, tokenFile: tokenFile) else {
         FileHandle.standardError.write(Data("No Asana token: store one with the DefectDash app, set \(TokenSource.environmentKey), or pass --token-file.\n".utf8))
         exit(2)

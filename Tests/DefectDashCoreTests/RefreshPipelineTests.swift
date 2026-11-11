@@ -93,29 +93,29 @@ final class RefreshPipelineTests: XCTestCase {
         XCTAssertEqual(result.items.first?.defect.title, "Follow up of BUG-1")
     }
 
-    /// Explicit sources win over the Keychain: a `--token-file` first, then `ASANA_PAT`. The Keychain is the
-    /// default only when neither is given, so an explicit source never triggers a Keychain prompt.
+    /// Explicit sources win over the stored token: a `--token-file` first, then `ASANA_PAT`. The token file is the
+    /// default only when neither is given.
     func testTokenSourceOrder() throws {
         let file = root.appending(path: "token.txt")
         try "  from-file \n".write(to: file, atomically: true, encoding: .utf8)
-        XCTAssertEqual(try TokenSource.resolve(keychain: { "kc" }, environment: ["ASANA_PAT": "env"], tokenFile: file.path), "from-file")
-        XCTAssertEqual(try TokenSource.resolve(keychain: { "kc" }, environment: ["ASANA_PAT": " env "], tokenFile: nil), "env")
-        XCTAssertEqual(try TokenSource.resolve(keychain: { "kc" }, environment: [:], tokenFile: nil), "kc")
-        XCTAssertEqual(try TokenSource.resolve(keychain: { "kc" }, environment: ["ASANA_PAT": "  "], tokenFile: nil), "kc", "blank env is no source")
-        XCTAssertNil(try TokenSource.resolve(keychain: { nil }, environment: [:], tokenFile: nil))
+        XCTAssertEqual(try TokenSource.resolve(stored: { "kc" }, environment: ["ASANA_PAT": "env"], tokenFile: file.path), "from-file")
+        XCTAssertEqual(try TokenSource.resolve(stored: { "kc" }, environment: ["ASANA_PAT": " env "], tokenFile: nil), "env")
+        XCTAssertEqual(try TokenSource.resolve(stored: { "kc" }, environment: [:], tokenFile: nil), "kc")
+        XCTAssertEqual(try TokenSource.resolve(stored: { "kc" }, environment: ["ASANA_PAT": "  "], tokenFile: nil), "kc", "blank env is no source")
+        XCTAssertNil(try TokenSource.resolve(stored: { nil }, environment: [:], tokenFile: nil))
     }
 
-    func testTokenSourceKeychainIsNotConsultedWhenAnExplicitSourceIsGiven() throws {
+    func testTokenSourceStoreIsNotConsultedWhenAnExplicitSourceIsGiven() throws {
         final class Probe: @unchecked Sendable { var asked = false }
         let probe = Probe()
-        XCTAssertEqual(try TokenSource.resolve(keychain: { probe.asked = true; return "kc" }, environment: ["ASANA_PAT": "env"], tokenFile: nil), "env")
-        XCTAssertFalse(probe.asked, "no Keychain prompt when ASANA_PAT is set")
+        XCTAssertEqual(try TokenSource.resolve(stored: { probe.asked = true; return "kc" }, environment: ["ASANA_PAT": "env"], tokenFile: nil), "env")
+        XCTAssertFalse(probe.asked, "the store is not read when ASANA_PAT is set")
     }
 
-    func testTokenSourceKeychainErrorFallsThrough() throws {
+    func testTokenSourceStoreErrorFallsThrough() throws {
         struct Boom: Error {}
-        XCTAssertNil(try TokenSource.resolve(keychain: { throw Boom() }, environment: [:], tokenFile: nil))
-        XCTAssertThrowsError(try TokenSource.resolve(keychain: { "kc" }, environment: [:], tokenFile: "/nonexistent/token"),
+        XCTAssertNil(try TokenSource.resolve(stored: { throw Boom() }, environment: [:], tokenFile: nil))
+        XCTAssertThrowsError(try TokenSource.resolve(stored: { "kc" }, environment: [:], tokenFile: "/nonexistent/token"),
                              "an explicitly named file that cannot be read is an error, not a fallback")
     }
 }
