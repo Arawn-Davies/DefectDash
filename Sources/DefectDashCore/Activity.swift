@@ -54,6 +54,15 @@ public enum Activity {
         events.first { !$0.isMine }
     }
 
+    /// Newest comment by someone else. Comments with no author (Asana's own SLA and rule notices) and system
+    /// stories (rules changing dates, fields and assignees) are not someone acting on the ticket.
+    public static func lastOtherComment(_ events: [ActivityEvent]) -> ActivityEvent? {
+        events.first {
+            guard !$0.isMine, $0.byGid != nil, case .comment = $0.kind else { return false }
+            return true
+        }
+    }
+
     public static func myLast(_ events: [ActivityEvent]) -> ActivityEvent? {
         events.first { $0.isMine }
     }

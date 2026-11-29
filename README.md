@@ -40,6 +40,39 @@ the values in brackets are the defaults.
   worktree. Worktrees are matched to defects by `bug-NNN` in the directory
   path or branch name (`fix/bug-101`, `bug-013/foo`, `fix-bug-004`, …).
 
+### Support boards
+
+Alongside the defects section, or instead of it, DefectDash can list the
+open tasks of one or more support projects ("Support boards" in Settings).
+A task that sits in several of those projects, say a per-customer board and
+an all-customers board, is listed once. Each ticket needs:
+
+- a reference with a zero-padded number, from a text field (`Reference`) or
+  a leading `[CR-00004]` in the task name. Any alphabetic prefix works
+  (`BUG-00003`, `CR-00004`, `RPT-00011`).
+- a named status field (`Status`). Statuses listed as "customer replied"
+  (`Responded`) put the ticket in **Needs you**; "with the customer or
+  parked" (`Waiting`, `On Hold`) put it **With the other side**; "closed"
+  (`Closed`) put it in **Closed on the board**. Anything else is on your
+  side.
+- an environment field (`Environment`; several may be given, the first
+  non-empty one wins) naming the customer system. Its leading word picks the
+  worktree system directory: `acme`, `acme-staging` and `Acme (Live)` all
+  mean `Acme` or `AcmeSystem`. Map other names explicitly, e.g.
+  `acme=LegacySystem`.
+
+Reference numbers repeat across customers, so a ticket matches a worktree
+only in its own system and only with the same padded reference:
+`fix/bug-00003`, `hotfix/bug-00003-oven`, `fix/cr-00004-menu`. A word that
+stands for a prefix in worktree names can be aliased (`change=CR` matches
+`change/00004-menu`). A worktree named after a support reference never
+joins a defect, so `fix/bug-00002` is not taken for defect `BUG-2`.
+
+On a support board only a comment by someone else, or a "customer replied"
+status, counts as news: field rules, due-date changes and authorless SLA
+notices do not. Tickets assigned to a listed queue assignee (a triage bot,
+say) count as unassigned.
+
 ## Requirements
 
 - macOS 15 or later, Xcode 27 command-line toolchain (Swift 6.4).
@@ -145,7 +178,10 @@ processes that can already read your SSH keys.
 Gear icon in the toolbar (or the menu-bar item):
 
 - Asana token (**Test** calls `/users/me` and shows your name).
-- Section gid of the defects list, and optionally the project gid.
+- Section gid of the defects list, and optionally the project gid. Leave
+  the section empty to use support boards only.
+- Support boards: project gids, field names, the three status lists,
+  environment and worktree-name aliases, queue assignees (see above).
 - Board vocabulary: ticket prefix, field names, status numbers, the two
   "awaiting" labels, the optional relay regex (see above).
 - Worktrees root and, optionally, which systems may match defects

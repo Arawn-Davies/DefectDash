@@ -121,7 +121,7 @@ enum Render {
                 let selected = item.id == s.selectedItem?.id
                 let markers = TextLayout.pad(TUIFormat.markers(item), width: 4)
                 let branch = item.primaryWorktree?.branch ?? (item.worktrees.isEmpty ? "" : item.worktrees[0].relativePath)
-                let bug = TextLayout.pad(TUIFormat.bug(item.defect.bugNumber), width: 8)
+                let bug = TextLayout.pad(item.defect.displayReference, width: 9)
                 let lead = "\(bug) \(markers) "
                 let branchCol = TextLayout.pad(branch, width: min(16, max(0, width - lead.count - 12)))
                 let rest = width - lead.count - branchCol.count - 2

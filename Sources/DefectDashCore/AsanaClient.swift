@@ -3,6 +3,7 @@ import Foundation
 public protocol AsanaAPI: Sendable {
     func me() async throws -> AsanaUserRef
     func openTasks(inSection section: String) async throws -> [AsanaTask]
+    func openTasks(inProject project: String) async throws -> [AsanaTask]
     func stories(forTask gid: String) async throws -> [AsanaStory]
     func taskName(gid: String) async throws -> String
     func attachments(forTask gid: String) async throws -> [AsanaAttachment]
@@ -43,6 +44,14 @@ public final class AsanaClient: AsanaAPI {
 
     public func openTasks(inSection section: String) async throws -> [AsanaTask] {
         try await pages("/sections/\(section)/tasks", query: [
+            URLQueryItem(name: "completed_since", value: "now"),
+            URLQueryItem(name: "limit", value: "100"),
+            URLQueryItem(name: "opt_fields", value: Self.taskOptFields),
+        ])
+    }
+
+    public func openTasks(inProject project: String) async throws -> [AsanaTask] {
+        try await pages("/projects/\(project)/tasks", query: [
             URLQueryItem(name: "completed_since", value: "now"),
             URLQueryItem(name: "limit", value: "100"),
             URLQueryItem(name: "opt_fields", value: Self.taskOptFields),

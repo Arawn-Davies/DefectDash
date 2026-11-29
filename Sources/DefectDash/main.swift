@@ -48,7 +48,7 @@ if arguments.contains("--once") {
             let items = model.items.filter { $0.group == group }
             print("\(group.rawValue). \(group.title): \(items.count)")
             for item in items {
-                let bug = item.defect.bugNumber.map { "BUG-\($0)" } ?? "(no bug)"
+                let bug = item.defect.displayReference
                 let wts = item.worktrees.map(\.relativePath).joined(separator: ", ")
                 let tags = (item.flags.labels + (item.needsYou ? ["NEEDS YOU"] : [])).joined(separator: " ")
                 print("   \(bug) \(item.defect.title) [\(wts)] \(tags)")

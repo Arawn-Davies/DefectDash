@@ -71,14 +71,16 @@ public struct RankingContext: Sendable {
     /// Systems whose worktrees may be joined to defects; empty means every system.
     public let matchSystems: Set<String>
     public let board: BoardConfig
+    public let support: SupportConfig
     public let now: Date
     public let calendar: Calendar
 
-    public init(myGid: String, matchSystems: Set<String>, board: BoardConfig = .default, now: Date = Date(),
-                calendar: Calendar = .current) {
+    public init(myGid: String, matchSystems: Set<String>, board: BoardConfig = .default, support: SupportConfig = .default,
+                now: Date = Date(), calendar: Calendar = .current) {
         self.myGid = myGid
         self.matchSystems = matchSystems
         self.board = board
+        self.support = support
         self.now = now
         self.calendar = calendar
     }
@@ -89,12 +91,21 @@ public enum Ranking {
     private static var expectedBehaviourPattern: Regex<Substring> { /expected behaviou?r/.ignoresCase() }
 
     /// Joins defects to worktrees, decides group and flags, and returns the items in display order.
+    /// Support tickets match on reference and system (see `SupportMatcher`); defects on bug number within
+    /// `matchSystems`, excluding worktrees named after a support reference.
     public static func rank(defects: [Defect], worktrees: [Worktree], context: RankingContext) -> [WorkItem] {
+        let support = SupportMatcher(tickets: defects, config: context.support, systems: Set(worktrees.map(\.system)))
         let candidates = worktrees.filter {
             (context.matchSystems.isEmpty || context.matchSystems.contains($0.system)) && $0.bugNumber != nil
+                && !support.isSupportWork($0)
         }
         let startOfToday = context.calendar.startOfDay(for: context.now)
-        let items = defects.map { build($0, candidates: candidates, startOfToday: startOfToday, context: context) }
+        let items = defects.map { defect in
+            let matched = defect.isSupport
+                ? worktrees.filter { support.matches(defect, $0) }
+                : defect.bugNumber.map { bug in candidates.filter { $0.bugNumber == bug } } ?? []
+            return build(defect, matched: matched, startOfToday: startOfToday, context: context)
+        }
         return items.sorted { a, b in
             if a.group != b.group { return a.group < b.group }
             return before(a, b, in: a.group)
@@ -110,18 +121,22 @@ public enum Ranking {
 
     // MARK: - Building one item
 
-    private static func build(_ defect: Defect, candidates: [Worktree], startOfToday: Date, context: RankingContext) -> WorkItem {
-        let matched = defect.bugNumber.map { bug in candidates.filter { $0.bugNumber == bug } } ?? []
+    private static func build(_ defect: Defect, matched: [Worktree], startOfToday: Date, context: RankingContext) -> WorkItem {
         let primary = matched.max { ($0.lastCommitAt ?? .distantPast) < ($1.lastCommitAt ?? .distantPast) }
 
-        let closed = defect.status.map { $0 >= context.board.closedFromStatus } ?? false
+        let closed = defect.closedOnBoard ?? (defect.status.map { $0 >= context.board.closedFromStatus } ?? false)
         let awaiting = defect.awaiting ?? .ours
         let assignedToMe = defect.assignee?.gid == context.myGid
+        // A support ticket parked on a triage queue (a bot assignee) is nobody's yet.
+        let unassigned = defect.assignee == nil
+            || (defect.isSupport && SupportConfig.contains(context.support.queueAssignees, defect.assignee?.name))
 
-        let lastOther = Activity.lastOther(defect.events)
+        // On a support board, automation keeps touching tickets (due dates, SLA notices, field rules), so
+        // only someone else's comment, or a status saying the customer replied, counts as news.
+        let lastOther = defect.isSupport ? Activity.lastOtherComment(defect.events) : Activity.lastOther(defect.events)
         let myLastAction = [Activity.myLast(defect.events)?.at, primary?.myLastCommitAt].compactMap { $0 }.max()
         let needsYou = !closed && awaiting == .ours
-            && (lastOther.map { $0.at > (myLastAction ?? .distantPast) } ?? false)
+            && ((defect.customerResponded ?? false) || (lastOther.map { $0.at > (myLastAction ?? .distantPast) } ?? false))
 
         let group: Tier
         if closed {
@@ -134,7 +149,7 @@ public enum Ranking {
             group = .needsYou
         } else if assignedToMe {
             group = .yoursInHand
-        } else if defect.assignee == nil {
+        } else if unassigned {
             group = .unassigned
         } else {
             group = .someoneElses
@@ -201,6 +216,7 @@ public enum Ranking {
         case .closedOnBoard:
             if a.defect.modifiedAt != b.defect.modifiedAt { return a.defect.modifiedAt > b.defect.modifiedAt }
         }
-        return (a.defect.bugNumber ?? Int.max, a.defect.gid) < (b.defect.bugNumber ?? Int.max, b.defect.gid)
+        return (a.defect.bugNumber ?? Int.max, a.defect.displayReference, a.defect.gid)
+            < (b.defect.bugNumber ?? Int.max, b.defect.displayReference, b.defect.gid)
     }
 }

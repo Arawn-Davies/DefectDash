@@ -27,6 +27,12 @@ public struct AwaitingLabels: Sendable, Equatable {
     }
 }
 
+/// Where a ticket was listed from.
+public enum TicketSource: String, Sendable, Codable {
+    case defect
+    case support
+}
+
 public struct Defect: Sendable, Identifiable, Equatable, Codable {
     public let gid: String
     public var id: String { gid }
@@ -47,10 +53,24 @@ public struct Defect: Sendable, Identifiable, Equatable, Codable {
     public let notes: DefectNotes
     public let events: [ActivityEvent]
 
+    // Support tickets only. All optional, so a cache written by an older build still decodes.
+    /// nil means a defect from the defects section.
+    public let source: TicketSource?
+    public let reference: SupportReference?
+    /// Raw environment value naming the customer system ("acme-staging").
+    public let environment: String?
+    /// Set from the named status; nil for defects, whose closed state comes from the status number.
+    public let closedOnBoard: Bool?
+    /// The status says the customer has replied.
+    public let customerResponded: Bool?
+    public let priority: String?
+
     public init(gid: String, bugNumber: Int?, title: String, workbenchName: String, permalink: String?, sourceGid: String?,
                 status: Int?, statusLabel: String? = nil, awaiting: Awaiting?, awaitingLabel: String? = nil,
                 classification: String?, sprint: String?, assignee: AsanaUserRef?, dueOn: Date?, modifiedAt: Date,
-                notes: DefectNotes, events: [ActivityEvent]) {
+                notes: DefectNotes, events: [ActivityEvent], source: TicketSource? = nil,
+                reference: SupportReference? = nil, environment: String? = nil, closedOnBoard: Bool? = nil,
+                customerResponded: Bool? = nil, priority: String? = nil) {
         self.gid = gid
         self.bugNumber = bugNumber
         self.title = title
@@ -68,6 +88,64 @@ public struct Defect: Sendable, Identifiable, Equatable, Codable {
         self.modifiedAt = modifiedAt
         self.notes = notes
         self.events = events
+        self.source = source
+        self.reference = reference
+        self.environment = environment
+        self.closedOnBoard = closedOnBoard
+        self.customerResponded = customerResponded
+        self.priority = priority
+    }
+
+    /// A support ticket. Its side comes from the named status (unknown statuses count as ours), the
+    /// reference from `referenceField` or a leading "[REF] " in the name, and the environment from the
+    /// first non-empty `systemFields` value. `awaitingLabel` carries the environment for display.
+    public init(supportTask task: AsanaTask, stories: [AsanaStory], myGid: String, config: SupportConfig,
+                calendar: Calendar = .current) {
+        func field(_ name: String) -> String? {
+            guard !name.isEmpty else { return nil }
+            let value = task.customFields.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.displayValue
+            let trimmed = value?.trimmingCharacters(in: .whitespaces)
+            return trimmed?.isEmpty == false ? trimmed : nil
+        }
+        let fromName = SupportReference.fromTaskName(task.name)
+        let reference = SupportReference.parse(field(config.referenceField)) ?? fromName?.reference
+        let title = fromName?.rest.trimmingCharacters(in: .whitespaces) ?? task.name
+        let status = field(config.statusField)
+        let environment = config.systemFields.lazy.compactMap { field($0) }.first
+        let theirs = SupportConfig.contains(config.theirStatuses, status)
+        self.init(
+            gid: task.gid,
+            bugNumber: nil,
+            title: title.isEmpty ? task.name : title,
+            workbenchName: task.name,
+            permalink: task.permalinkUrl,
+            sourceGid: nil,
+            status: nil,
+            statusLabel: status,
+            awaiting: theirs ? .theirs : .ours,
+            awaitingLabel: environment,
+            classification: field(config.typeField),
+            sprint: nil,
+            assignee: task.assignee,
+            dueOn: task.dueOn.flatMap { Defect.parseDay($0, calendar: calendar) },
+            modifiedAt: task.modifiedAt,
+            notes: DefectNotes.parse(task.notes ?? ""),
+            events: Activity.events(from: stories, myGid: myGid, board: config.activityBoard),
+            source: .support,
+            reference: reference,
+            environment: environment,
+            closedOnBoard: SupportConfig.contains(config.closedStatuses, status),
+            customerResponded: SupportConfig.contains(config.respondedStatuses, status),
+            priority: field(config.priorityField)
+        )
+    }
+
+    public var isSupport: Bool { source == .support }
+
+    /// "CR-00004" for a support ticket, "BUG-210" for a defect, "—" when neither is known.
+    public var displayReference: String {
+        if let reference { return reference.text }
+        return bugNumber.map { "BUG-\($0)" } ?? "—"
     }
 
     public init(task: AsanaTask, stories: [AsanaStory], sourceTitle: String?, myGid: String,

@@ -48,8 +48,8 @@ do {
     FileHandle.standardError.write(Data("Token: \(error)\n".utf8))
     exit(2)
 }
-guard !settings.sectionGid.isEmpty else {
-    FileHandle.standardError.write(Data("No Asana section configured. Set it in the DefectDash app's Settings (or `defaults write \(Settings.bundleIdentifier) dd.sectionGid <gid>`).\n".utf8))
+guard settings.hasTicketSource else {
+    FileHandle.standardError.write(Data("Nothing to list. Set a defects section or support projects in the DefectDash app's Settings (or `defaults write \(Settings.bundleIdentifier) dd.sectionGid <gid>` / `dd.supportProjectGids -array <gid> …`).\n".utf8))
     exit(2)
 }
 
@@ -141,11 +141,12 @@ func startRefresh() {
     let root = settings.worktreesRoot
     let systems = Set(settings.matchSystems)
     let board = settings.board
+    let support = settings.support
     let cont = continuation
     Task.detached {
         do {
             let result = try await pipeline.run(token: token, sectionGid: sectionGid, worktreesRoot: root,
-                                                matchSystems: systems, board: board)
+                                                matchSystems: systems, board: board, support: support)
             cont.yield(.refreshed(.success(result)))
         } catch {
             cont.yield(.refreshed(.failure(error)))

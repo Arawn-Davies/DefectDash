@@ -6,19 +6,27 @@ import XCTest
 final class FakeAsana: AsanaAPI, @unchecked Sendable {
     let me = AsanaUserRef(gid: "100", name: "Dev One")
     let tasks: [AsanaTask]
+    let projects: [String: [AsanaTask]]
     let stories: [String: [AsanaStory]]
     let titles: [String: String]
     let lock = NSLock()
     private(set) var storyRequests: [String] = []
+    private(set) var sectionRequests = 0
 
-    init(tasks: [AsanaTask], stories: [String: [AsanaStory]] = [:], titles: [String: String] = [:]) {
+    init(tasks: [AsanaTask], projects: [String: [AsanaTask]] = [:], stories: [String: [AsanaStory]] = [:],
+         titles: [String: String] = [:]) {
         self.tasks = tasks
+        self.projects = projects
         self.stories = stories
         self.titles = titles
     }
 
     func me() async throws -> AsanaUserRef { me }
-    func openTasks(inSection section: String) async throws -> [AsanaTask] { tasks }
+    func openTasks(inSection section: String) async throws -> [AsanaTask] {
+        lock.withLock { sectionRequests += 1 }
+        return tasks
+    }
+    func openTasks(inProject project: String) async throws -> [AsanaTask] { projects[project] ?? [] }
     func stories(forTask gid: String) async throws -> [AsanaStory] {
         lock.withLock { storyRequests.append(gid) }
         return stories[gid] ?? []

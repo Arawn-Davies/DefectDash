@@ -69,16 +69,16 @@ final class AppModel {
             needsSettings = true
             return
         }
-        let sectionGid = settings.sectionGid
-        guard !sectionGid.isEmpty else {
-            banner = "No Asana section configured. Set the section gid in Settings."
+        guard settings.hasTicketSource else {
+            banner = "Nothing to list. Set a defects section gid or support project gids in Settings."
             needsSettings = true
             return
         }
 
         do {
-            let result = try await pipeline.run(token: token, sectionGid: sectionGid, worktreesRoot: settings.worktreesRoot,
-                                                matchSystems: Set(settings.matchSystems), board: settings.board)
+            let result = try await pipeline.run(token: token, sectionGid: settings.sectionGid, worktreesRoot: settings.worktreesRoot,
+                                                matchSystems: Set(settings.matchSystems), board: settings.board,
+                                                support: settings.support)
             me = result.me
             items = result.items
             otherWorktrees = result.otherWorktrees
