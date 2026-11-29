@@ -45,7 +45,15 @@ the values in brackets are the defaults.
 Alongside the defects section, or instead of it, DefectDash can list the
 open tasks of one or more support projects ("Support boards" in Settings).
 A task that sits in several of those projects, say a per-customer board and
-an all-customers board, is listed once. Each ticket needs:
+an all-customers board, is listed once.
+
+With both configured, defects and support tickets are two separate lists.
+Switch with the **Defects / Support** control in the toolbar (⌘1 / ⌘2), from
+the menu-bar item, which shows each board's needs-you count, or with `b` in
+the terminal UI. The menu-bar badge counts both boards. The last board shown
+is remembered, by the app and the terminal UI alike.
+
+Each ticket needs:
 
 - a reference with a zero-padded number, from a text field (`Reference`) or
   a leading `[CR-00004]` in the task name. Any alphabetic prefix works
@@ -222,7 +230,8 @@ over SSH with no prompts. `ASANA_PAT` in the environment or
 
 Layout: grouped list on the left, detail on the right, status and key hints
 at the bottom. Keys: `j`/`k` move, `Enter` focuses the detail, `J`/`K` or
-PgUp/PgDn scroll it, `1`–`6` jump to a group, `/` filter, `d` toggle dimmed
+PgUp/PgDn scroll it, `1`–`6` jump to a group, `b` switch between the
+defects and support boards, `/` filter, `d` toggle dimmed
 groups, `O` show other worktrees, `r` refresh, `o` open in Asana, `f` reveal
 in Finder, `t` open in the configured terminal, `c` copy the worktree path,
 `z` zoom the focused pane to full width, `y` copy the detail text, `?` help,

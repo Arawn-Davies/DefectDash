@@ -11,7 +11,7 @@ enum Row {
 enum Focus: Equatable { case list, detail, filter, help }
 
 enum Command: Equatable {
-    case none, quit, refresh, openAsana, finder, terminal, copyPath, copyDetail, toggleDimmed
+    case none, quit, refresh, openAsana, finder, terminal, copyPath, copyDetail, toggleDimmed, switchBoard
     /// Fetch the attachment lists for a defect and the report it follows up (the viewer was opened before they were known).
     case loadAttachments(gid: String, sourceGid: String?)
     /// Download and decode one image attachment.
@@ -41,6 +41,9 @@ struct UIState {
     var isRefreshing = false
     var banner: String?
     var refreshMinutes = 5
+    /// The list on screen; `b` cycles through `availableBoards`.
+    var board: BoardView = .defects
+    var availableBoards: [BoardView] = [.defects]
 
     var focus: Focus = .list
     /// Show only the focused pane, full width (lets a terminal's row-based selection copy one pane).
@@ -81,6 +84,7 @@ struct UIState {
     var visibleItems: [WorkItem] {
         let needle = filter.trimmingCharacters(in: .whitespaces).lowercased()
         return items.filter { item in
+            guard board.contains(item) else { return false }
             if hideDimmed && item.group.isDimmed { return false }
             guard !needle.isEmpty else { return true }
             let hay = "\(item.defect.displayReference) bug-\(item.defect.bugNumber ?? 0) \(item.defect.title) \(item.defect.displayTitle) \(item.defect.workbenchName)".lowercased()
@@ -282,6 +286,13 @@ struct UIState {
             hideDimmed.toggle()
             if selectedItem == nil { selectFirst() }
             return .toggleDimmed
+        case .char("b"):
+            let next = board.next(in: availableBoards)
+            guard next != board else { return Command.none }
+            board = next
+            listScroll = 0
+            selectFirst()
+            return .switchBoard
         case .char("?"): focus = .help
         case .char("/"): focus = .filter
         case .char("j"), .down: if focus == .list { move(by: 1) } else { detailScroll += 1 }

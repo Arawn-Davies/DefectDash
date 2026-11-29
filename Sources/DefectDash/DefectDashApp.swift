@@ -27,7 +27,21 @@ struct MenuBarMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Text("Needs you: \(model.needsYouCount)")
+        if model.availableBoards.count > 1 {
+            // One line per board; choosing one switches the window to it.
+            ForEach(model.availableBoards, id: \.self) { board in
+                Button {
+                    model.board = board
+                    openWindow(id: "main")
+                    NSApplication.shared.activate()
+                } label: {
+                    let mark = board == model.board ? "✓ " : "   "
+                    Text("\(mark)\(board.title): \(model.needsYouCount(on: board)) need you")
+                }
+            }
+        } else {
+            Text("Needs you: \(model.needsYouCount)")
+        }
         if let at = model.lastRefreshed {
             Text("Refreshed \(Format.shortAge(at)) ago")
         }

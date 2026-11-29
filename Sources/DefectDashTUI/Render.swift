@@ -92,7 +92,15 @@ enum Render {
         } else {
             parts.append("not refreshed yet")
         }
-        parts.append("needs you \(s.items.filter(\.needsYou).count)")
+        if s.availableBoards.count > 1 {
+            // "[Support 3]  Defects 1": the board on screen in brackets, each with its needs-you count.
+            parts.append(s.availableBoards.map { board in
+                let label = "\(board.title) \(board.items(s.items).filter(\.needsYou).count)"
+                return board == s.board ? "[\(label)]" : label
+            }.joined(separator: "  "))
+        } else {
+            parts.append("needs you \(s.board.items(s.items).filter(\.needsYou).count)")
+        }
         let left = " " + parts.joined(separator: " · ")
         let right = "every \(s.refreshMinutes)m "
         screen.fill(x: 0, y: 0, width: cols, height: 1, style: Style(reverse: true))
@@ -207,15 +215,16 @@ enum Render {
         } else if !s.filter.isEmpty {
             text = " filter: \(s.filter)  (Esc clears)"
         } else {
-            text = " \(s.visibleItems.count) defects shown\(s.hideDimmed ? ", dimmed groups hidden" : "")\(s.zoom ? " · zoomed (z)" : "")"
+            let switchHint = s.availableBoards.count > 1 ? " · b switches to \(s.board.next(in: s.availableBoards).title)" : ""
+            text = " \(s.visibleItems.count) \(s.board.noun) shown\(s.hideDimmed ? ", dimmed groups hidden" : "")\(s.zoom ? " · zoomed (z)" : "")\(switchHint)"
         }
         screen.put(x: 0, y: y, TextLayout.pad(text, width: cols), style: style)
     }
 
     private static func drawHints(_ s: UIState, screen: Screen, y: Int, cols: Int) {
         let candidates = [
-            " j/k move  Enter detail  1-6 group  / filter  d dimmed  O other  i image  z zoom  y yank  r refresh  o asana  f finder  t term  c copy  ? help  q quit",
-            " j/k move  Enter detail  / filter  d dimmed  i image  z zoom  y yank  r refresh  o asana  t term  ? help  q quit",
+            " j/k move  Enter detail  1-6 group  b board  / filter  d dimmed  O other  i image  z zoom  y yank  r refresh  o asana  f finder  t term  c copy  ? help  q quit",
+            " j/k move  Enter detail  b board  / filter  d dimmed  i image  z zoom  y yank  r refresh  o asana  t term  ? help  q quit",
             " j/k  Enter  / filter  i image  z zoom  r refresh  ? help  q quit",
         ]
         let hints = candidates.first { $0.count <= cols } ?? candidates[candidates.count - 1]
@@ -235,6 +244,7 @@ enum Render {
             " t                 open in terminal        c            copy worktree path",
             " z                 zoom the focused pane   y            copy the detail text",
             " i                 view attached images    ?            this help",
+            " b                 switch defects / support board",
             " q, Ctrl-C         quit",
             "",
             " Image viewer: i / n next, p previous, O open in the default app, Esc closes.",

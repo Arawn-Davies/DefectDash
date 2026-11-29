@@ -44,14 +44,17 @@ if arguments.contains("--once") {
         await model.refresh()
         if let banner = model.banner { print("banner: \(banner)") }
         print("me: \(model.me?.name ?? "-")")
-        for group in Tier.allCases {
-            let items = model.items.filter { $0.group == group }
-            print("\(group.rawValue). \(group.title): \(items.count)")
-            for item in items {
-                let bug = item.defect.displayReference
-                let wts = item.worktrees.map(\.relativePath).joined(separator: ", ")
-                let tags = (item.flags.labels + (item.needsYou ? ["NEEDS YOU"] : [])).joined(separator: " ")
-                print("   \(bug) \(item.defect.title) [\(wts)] \(tags)")
+        for board in model.availableBoards {
+            print("== \(board.title)")
+            for group in Tier.allCases {
+                let items = board.items(model.items).filter { $0.group == group }
+                print("\(group.rawValue). \(group.title): \(items.count)")
+                for item in items {
+                    let bug = item.defect.displayReference
+                    let wts = item.worktrees.map(\.relativePath).joined(separator: ", ")
+                    let tags = (item.flags.labels + (item.needsYou ? ["NEEDS YOU"] : [])).joined(separator: " ")
+                    print("   \(bug) \(item.defect.title) [\(wts)] \(tags)")
+                }
             }
         }
         print("other worktrees: \(model.otherWorktrees.count)")

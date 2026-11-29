@@ -23,13 +23,34 @@ final class AppModel {
     private let pipeline: RefreshPipeline
     private var timer: Task<Void, Never>?
 
+    /// Boards with a source configured; re-read on every refresh, so a Settings change shows up straight away.
+    var availableBoards: [BoardView]
+    /// The board on screen. Persisted, so the app (and the terminal UI) reopen on it.
+    var board: BoardView {
+        didSet { settings.boardView = board }
+    }
+
     init(settings: Settings = .shared, tokenStore: TokenFileStore = TokenFileStore(), git: GitRunning = ProcessGitRunner()) {
         self.settings = settings
         self.tokenStore = tokenStore
         self.pipeline = RefreshPipeline(git: git)
+        self.availableBoards = settings.availableBoards
+        self.board = settings.boardView
     }
 
+    /// The items of the board on screen.
+    var boardItems: [WorkItem] { board.items(items) }
+
+    /// Needs-you count across every board: the menu-bar badge must not hide the board you are not looking at.
     var needsYouCount: Int { items.filter(\.needsYou).count }
+
+    func needsYouCount(on board: BoardView) -> Int { board.items(items).filter(\.needsYou).count }
+
+    private func reloadBoards() {
+        availableBoards = settings.availableBoards
+        let resolved = BoardView.resolve(board, available: availableBoards)
+        if resolved != board { board = resolved }
+    }
 
     /// First refresh now, then one every `settings.refreshMinutes`. Calling it again restarts the timer.
     func start() {
@@ -55,6 +76,7 @@ final class AppModel {
         isRefreshing = true
         needsSettings = false   // re-raised below if the token or section is still missing/rejected
         defer { isRefreshing = false }
+        reloadBoards()
 
         let token: String?
         do {

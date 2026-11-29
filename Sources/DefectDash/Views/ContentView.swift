@@ -10,7 +10,7 @@ struct ContentView: View {
 
     private var visibleItems: [WorkItem] {
         let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
-        return model.items.filter { item in
+        return model.boardItems.filter { item in
             if hideDimmed && item.group.isDimmed { return false }
             guard !needle.isEmpty else { return true }
             let haystack = "\(item.defect.displayReference) \(item.defect.title) \(item.defect.displayTitle) \(item.defect.workbenchName)".lowercased()
@@ -40,8 +40,8 @@ struct ContentView: View {
                             }
                         }
                     }
-                    if model.items.isEmpty && !model.isRefreshing {
-                        Text(model.banner == nil ? "No open defects." : "Nothing loaded yet.")
+                    if model.boardItems.isEmpty && !model.isRefreshing {
+                        Text(model.banner == nil ? "No open \(model.board.noun)." : "Nothing loaded yet.")
                             .foregroundStyle(.secondary)
                             .padding(12)
                     }
@@ -53,15 +53,26 @@ struct ContentView: View {
             }
             .navigationSplitViewColumnWidth(min: 440, ideal: 560, max: 800)
         } detail: {
-            if let item = model.items.first(where: { $0.id == selectedID }) {
+            if let item = model.boardItems.first(where: { $0.id == selectedID }) {
                 DetailView(item: item)
             } else {
-                ContentUnavailableView("Select a defect", systemImage: "ladybug",
+                ContentUnavailableView(model.board == .support ? "Select a ticket" : "Select a defect", systemImage: "ladybug",
                                        description: Text("Pick a row to see its report, worktrees and activity."))
             }
         }
-        .searchable(text: $search, placement: .sidebar, prompt: "Bug number or title")
+        .searchable(text: $search, placement: .sidebar, prompt: "Reference or title")
         .toolbar {
+            if model.availableBoards.count > 1 {
+                ToolbarItem(placement: .principal) {
+                    Picker("Board", selection: Binding(get: { model.board }, set: { model.board = $0 })) {
+                        ForEach(model.availableBoards, id: \.self) { board in
+                            Text(boardLabel(board)).tag(board)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .help("Switch between the defects list and the support boards (⌘1 / ⌘2)")
+                }
+            }
             ToolbarItemGroup(placement: .navigation) {
                 Button {
                     Task { await model.refresh() }
@@ -116,6 +127,23 @@ struct ContentView: View {
         .onAppear {
             if model.needsSettings { showSettings = true }
         }
+        .onChange(of: model.board) { _, _ in
+            selectedID = nil
+        }
+        .background {
+            // ⌘1 / ⌘2 pick a board; invisible buttons carry the shortcuts.
+            ForEach(Array(model.availableBoards.enumerated()), id: \.element) { index, board in
+                Button("") { model.board = board }
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                    .hidden()
+            }
+        }
+    }
+
+    /// "Support · 3" when three tickets on that board need you.
+    private func boardLabel(_ board: BoardView) -> String {
+        let count = model.needsYouCount(on: board)
+        return count > 0 ? "\(board.title) · \(count)" : board.title
     }
 
     private var lastRefreshedText: String {

@@ -55,6 +55,7 @@ public final class Settings: @unchecked Sendable {
         static let supportSystemAliases = "dd.supportSystemAliases"
         static let supportReferenceAliases = "dd.supportReferenceAliases"
         static let supportQueueAssignees = "dd.supportQueueAssignees"
+        static let boardView = "dd.boardView"
     }
 
     /// The support boards' vocabulary. Unset keys fall back to `SupportConfig.default`; an unset project list
@@ -106,6 +107,17 @@ public final class Settings: @unchecked Sendable {
 
     /// Something to list: a defects section, support projects, or both.
     public var hasTicketSource: Bool { !sectionGid.isEmpty || !support.projectGids.isEmpty }
+
+    /// Boards with a source configured.
+    public var availableBoards: [BoardView] {
+        BoardView.available(sectionGid: sectionGid, supportProjects: support.projectGids)
+    }
+
+    /// The board last shown, resolved against what is configured now.
+    public var boardView: BoardView {
+        get { BoardView.resolve(defaults.string(forKey: Key.boardView).flatMap(BoardView.init(rawValue:)), available: availableBoards) }
+        set { defaults.set(newValue.rawValue, forKey: Key.boardView) }
+    }
 
     static func cleaned(_ values: [String]) -> [String] {
         values.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }

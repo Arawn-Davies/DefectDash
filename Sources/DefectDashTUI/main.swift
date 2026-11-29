@@ -14,7 +14,7 @@ if arguments.contains("--help") || arguments.contains("-h") {
     Reads the same settings as the DefectDash app (defaults domain \(Settings.bundleIdentifier)) and the same
     stored token. Token lookup order: --token-file, $\(TokenSource.environmentKey), then the token the app
     stored in ~/Library/Application Support/\(Settings.bundleIdentifier)/asana-pat.
-    Keys: j/k move · Enter detail · 1-6 group · / filter · d dimmed · O other worktrees · z zoom pane
+    Keys: j/k move · Enter detail · 1-6 group · b board · / filter · d dimmed · O other worktrees · z zoom pane
           i view attached images · y copy detail · r refresh · o asana · f finder · t terminal · c copy path
           ? help · q quit
     Images are drawn inline in kitty and iTerm2 (also over SSH); \(ImageProtocol.overrideKey)=kitty|iterm2|none overrides
@@ -64,6 +64,7 @@ func perform(_ command: Command) -> Bool {
     case .quit: return false
     case .refresh: startRefresh()
     case .toggleDimmed: settings.hideDimmed = state.hideDimmed
+    case .switchBoard: settings.boardView = state.board
     case .openAsana:
         if let url = state.selectedItem?.defect.permalink { Shell.run(["/usr/bin/open", url]) }
     case .finder:
@@ -128,6 +129,8 @@ let imageProtocol = ImageProtocol.detect()
 var state = UIState()
 state.hideDimmed = settings.hideDimmed
 state.refreshMinutes = settings.refreshMinutes
+state.availableBoards = settings.availableBoards
+state.board = settings.boardView
 state.imageProtocol = imageProtocol
 if let cached = RefreshCache.load() { state.applyCache(cached) }   // something on screen before the first refresh
 var lastRefreshStarted: Date? = nil
