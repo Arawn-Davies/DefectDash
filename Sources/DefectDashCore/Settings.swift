@@ -43,6 +43,98 @@ public final class Settings: @unchecked Sendable {
         static let retestStatus = "dd.retestStatus"
         static let relayPattern = "dd.relayPattern"
         static let terminalBundleID = "dd.terminalBundleID"
+        static let supportProjectGids = "dd.supportProjectGids"
+        static let supportReferenceField = "dd.supportReferenceField"
+        static let supportStatusField = "dd.supportStatusField"
+        static let supportSystemFields = "dd.supportSystemFields"
+        static let supportTypeField = "dd.supportTypeField"
+        static let supportPriorityField = "dd.supportPriorityField"
+        static let supportRespondedStatuses = "dd.supportRespondedStatuses"
+        static let supportTheirStatuses = "dd.supportTheirStatuses"
+        static let supportClosedStatuses = "dd.supportClosedStatuses"
+        static let supportSystemAliases = "dd.supportSystemAliases"
+        static let supportReferenceAliases = "dd.supportReferenceAliases"
+        static let supportQueueAssignees = "dd.supportQueueAssignees"
+        static let boardView = "dd.boardView"
+    }
+
+    /// The support boards' vocabulary. Unset keys fall back to `SupportConfig.default`; an unset project list
+    /// means no support boards.
+    public var support: SupportConfig {
+        get {
+            let d = SupportConfig.default
+            func string(_ key: String, _ fallback: String) -> String {
+                let value = trimmed(defaults.string(forKey: key))
+                return value.isEmpty ? fallback : value
+            }
+            func list(_ key: String, _ fallback: [String]) -> [String] {
+                guard defaults.object(forKey: key) != nil else { return fallback }
+                return Self.cleaned(defaults.stringArray(forKey: key) ?? [])
+            }
+            func map(_ key: String) -> [String: String] {
+                (defaults.dictionary(forKey: key) as? [String: String]) ?? [:]
+            }
+            return SupportConfig(
+                projectGids: list(Key.supportProjectGids, d.projectGids),
+                referenceField: string(Key.supportReferenceField, d.referenceField),
+                statusField: string(Key.supportStatusField, d.statusField),
+                systemFields: list(Key.supportSystemFields, d.systemFields),
+                typeField: string(Key.supportTypeField, d.typeField),
+                priorityField: string(Key.supportPriorityField, d.priorityField),
+                respondedStatuses: list(Key.supportRespondedStatuses, d.respondedStatuses),
+                theirStatuses: list(Key.supportTheirStatuses, d.theirStatuses),
+                closedStatuses: list(Key.supportClosedStatuses, d.closedStatuses),
+                systemAliases: map(Key.supportSystemAliases),
+                referenceAliases: map(Key.supportReferenceAliases),
+                queueAssignees: list(Key.supportQueueAssignees, d.queueAssignees)
+            )
+        }
+        set {
+            defaults.set(Self.cleaned(newValue.projectGids), forKey: Key.supportProjectGids)
+            defaults.set(newValue.referenceField.trimmingCharacters(in: .whitespaces), forKey: Key.supportReferenceField)
+            defaults.set(newValue.statusField.trimmingCharacters(in: .whitespaces), forKey: Key.supportStatusField)
+            defaults.set(Self.cleaned(newValue.systemFields), forKey: Key.supportSystemFields)
+            defaults.set(newValue.typeField.trimmingCharacters(in: .whitespaces), forKey: Key.supportTypeField)
+            defaults.set(newValue.priorityField.trimmingCharacters(in: .whitespaces), forKey: Key.supportPriorityField)
+            defaults.set(Self.cleaned(newValue.respondedStatuses), forKey: Key.supportRespondedStatuses)
+            defaults.set(Self.cleaned(newValue.theirStatuses), forKey: Key.supportTheirStatuses)
+            defaults.set(Self.cleaned(newValue.closedStatuses), forKey: Key.supportClosedStatuses)
+            defaults.set(newValue.systemAliases, forKey: Key.supportSystemAliases)
+            defaults.set(newValue.referenceAliases, forKey: Key.supportReferenceAliases)
+            defaults.set(Self.cleaned(newValue.queueAssignees), forKey: Key.supportQueueAssignees)
+        }
+    }
+
+    /// Something to list: a defects section, support projects, or both.
+    public var hasTicketSource: Bool { !sectionGid.isEmpty || !support.projectGids.isEmpty }
+
+    /// Boards with a source configured.
+    public var availableBoards: [BoardView] {
+        BoardView.available(sectionGid: sectionGid, supportProjects: support.projectGids)
+    }
+
+    /// The board last shown, resolved against what is configured now.
+    public var boardView: BoardView {
+        get { BoardView.resolve(defaults.string(forKey: Key.boardView).flatMap(BoardView.init(rawValue:)), available: availableBoards) }
+        set { defaults.set(newValue.rawValue, forKey: Key.boardView) }
+    }
+
+    static func cleaned(_ values: [String]) -> [String] {
+        values.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// "a=B, c = D" -> ["a": "B", "c": "D"]; entries without "=" or with an empty side are dropped.
+    public static func parsePairs(_ text: String) -> [String: String] {
+        var out: [String: String] = [:]
+        for entry in text.split(separator: ",") {
+            let parts = entry.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            if parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty { out[parts[0]] = parts[1] }
+        }
+        return out
+    }
+
+    public static func formatPairs(_ pairs: [String: String]) -> String {
+        pairs.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", ")
     }
 
     public static let defaultTerminalBundleID = "com.apple.Terminal"
@@ -62,7 +154,7 @@ public final class Settings: @unchecked Sendable {
         set { defaults.set(newValue.trimmingCharacters(in: .whitespaces), forKey: Key.projectGid) }
     }
 
-    /// Asana section gid whose open tasks are the defects. Empty until configured.
+    /// Asana section gid whose open tasks are the defects. Empty when unused (support boards only).
     public var sectionGid: String {
         get { trimmed(defaults.string(forKey: Key.sectionGid)) }
         set { defaults.set(newValue.trimmingCharacters(in: .whitespaces), forKey: Key.sectionGid) }

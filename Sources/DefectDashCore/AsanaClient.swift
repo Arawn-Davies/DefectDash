@@ -3,8 +3,12 @@ import Foundation
 public protocol AsanaAPI: Sendable {
     func me() async throws -> AsanaUserRef
     func openTasks(inSection section: String) async throws -> [AsanaTask]
+    func openTasks(inProject project: String) async throws -> [AsanaTask]
     func stories(forTask gid: String) async throws -> [AsanaStory]
     func taskName(gid: String) async throws -> String
+    func attachments(forTask gid: String) async throws -> [AsanaAttachment]
+    /// Fetches an attachment's bytes from its signed download URL. The Asana token is never sent here.
+    func download(_ url: URL) async throws -> Data
 }
 
 /// GET-only Asana REST client. Builds no request other than GET.
@@ -46,6 +50,14 @@ public final class AsanaClient: AsanaAPI {
         ])
     }
 
+    public func openTasks(inProject project: String) async throws -> [AsanaTask] {
+        try await pages("/projects/\(project)/tasks", query: [
+            URLQueryItem(name: "completed_since", value: "now"),
+            URLQueryItem(name: "limit", value: "100"),
+            URLQueryItem(name: "opt_fields", value: Self.taskOptFields),
+        ])
+    }
+
     public func stories(forTask gid: String) async throws -> [AsanaStory] {
         try await pages("/tasks/\(gid)/stories", query: [
             URLQueryItem(name: "limit", value: "100"),
@@ -59,6 +71,25 @@ public final class AsanaClient: AsanaAPI {
             URLQueryItem(name: "opt_fields", value: "name"),
         ])
         return envelope.data.name
+    }
+
+    static let attachmentOptFields = ["name", "download_url", "view_url", "resource_subtype", "size"].joined(separator: ",")
+
+    public func attachments(forTask gid: String) async throws -> [AsanaAttachment] {
+        try await pages("/tasks/\(gid)/attachments", query: [
+            URLQueryItem(name: "limit", value: "100"),
+            URLQueryItem(name: "opt_fields", value: Self.attachmentOptFields),
+        ])
+    }
+
+    public func download(_ url: URL) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        let (data, response) = try await perform(request)
+        guard (200..<300).contains(response.statusCode) else {
+            throw AsanaError.http(response.statusCode, "download failed")
+        }
+        return data
     }
 
     // MARK: - Private

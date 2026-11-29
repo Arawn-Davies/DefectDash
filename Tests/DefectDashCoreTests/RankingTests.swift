@@ -74,6 +74,24 @@ final class RankingTests: XCTestCase {
         XCTAssertEqual(items[0].group, .yoursInHand)
     }
 
+    func testWorktreeAloneDoesNotMakeSomeoneElsesDefectMine() {
+        // Reassigned to a colleague (retest, hand-off) while my fix branch is still checked out.
+        let d = makeDefect(bug: 7, assigneeGid: Self.other, events: [otherComment(at: T.addingTimeInterval(10))])
+        let wt = makeWorktree(path: "fix/bug-007", myLast: T, last: T)
+        let item = rank([d], [wt])[0]
+        XCTAssertEqual(item.group, .someoneElses)
+        XCTAssertTrue(item.needsYou, "the ! marker still shows the other side moved since you last touched it")
+        XCTAssertEqual(item.primaryWorktree?.relativePath, "fix/bug-007")
+    }
+
+    func testWorktreeAloneDoesNotMakeUnassignedDefectMine() {
+        let d = makeDefect(bug: 7, assigneeGid: nil, events: [otherComment(at: T.addingTimeInterval(10))])
+        let wt = makeWorktree(path: "fix/bug-007", myLast: T, last: T)
+        let item = rank([d], [wt])[0]
+        XCTAssertEqual(item.group, .unassigned)
+        XCTAssertTrue(item.needsYou)
+    }
+
     func testAwaitingTheirsIsGroup5EvenIfAssignedToMe() {
         let d = makeDefect(awaiting: .theirs, assigneeGid: Self.me, events: [otherComment(at: T)])
         XCTAssertEqual(rank([d])[0].group, .withThem)

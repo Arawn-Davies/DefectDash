@@ -6,19 +6,27 @@ import XCTest
 final class FakeAsana: AsanaAPI, @unchecked Sendable {
     let me = AsanaUserRef(gid: "100", name: "Dev One")
     let tasks: [AsanaTask]
+    let projects: [String: [AsanaTask]]
     let stories: [String: [AsanaStory]]
     let titles: [String: String]
     let lock = NSLock()
     private(set) var storyRequests: [String] = []
+    private(set) var sectionRequests = 0
 
-    init(tasks: [AsanaTask], stories: [String: [AsanaStory]] = [:], titles: [String: String] = [:]) {
+    init(tasks: [AsanaTask], projects: [String: [AsanaTask]] = [:], stories: [String: [AsanaStory]] = [:],
+         titles: [String: String] = [:]) {
         self.tasks = tasks
+        self.projects = projects
         self.stories = stories
         self.titles = titles
     }
 
     func me() async throws -> AsanaUserRef { me }
-    func openTasks(inSection section: String) async throws -> [AsanaTask] { tasks }
+    func openTasks(inSection section: String) async throws -> [AsanaTask] {
+        lock.withLock { sectionRequests += 1 }
+        return tasks
+    }
+    func openTasks(inProject project: String) async throws -> [AsanaTask] { projects[project] ?? [] }
     func stories(forTask gid: String) async throws -> [AsanaStory] {
         lock.withLock { storyRequests.append(gid) }
         return stories[gid] ?? []
@@ -27,6 +35,8 @@ final class FakeAsana: AsanaAPI, @unchecked Sendable {
         guard let title = titles[gid] else { throw AsanaError.http(404, "no such task") }
         return title
     }
+    func attachments(forTask gid: String) async throws -> [AsanaAttachment] { [] }
+    func download(_ url: URL) async throws -> Data { Data() }
 }
 
 /// A git that answers every command with an empty repo-like response.
@@ -91,18 +101,29 @@ final class RefreshPipelineTests: XCTestCase {
         XCTAssertEqual(result.items.first?.defect.title, "Follow up of BUG-1")
     }
 
+    /// Explicit sources win over the stored token: a `--token-file` first, then `ASANA_PAT`. The token file is the
+    /// default only when neither is given.
     func testTokenSourceOrder() throws {
         let file = root.appending(path: "token.txt")
         try "  from-file \n".write(to: file, atomically: true, encoding: .utf8)
-        XCTAssertEqual(try TokenSource.resolve(keychain: { "kc" }, environment: ["ASANA_PAT": "env"], tokenFile: file.path), "kc")
-        XCTAssertEqual(try TokenSource.resolve(keychain: { nil }, environment: ["ASANA_PAT": " env "], tokenFile: file.path), "env")
-        XCTAssertEqual(try TokenSource.resolve(keychain: { "" }, environment: [:], tokenFile: file.path), "from-file")
-        XCTAssertNil(try TokenSource.resolve(keychain: { nil }, environment: [:], tokenFile: nil))
+        XCTAssertEqual(try TokenSource.resolve(stored: { "kc" }, environment: ["ASANA_PAT": "env"], tokenFile: file.path), "from-file")
+        XCTAssertEqual(try TokenSource.resolve(stored: { "kc" }, environment: ["ASANA_PAT": " env "], tokenFile: nil), "env")
+        XCTAssertEqual(try TokenSource.resolve(stored: { "kc" }, environment: [:], tokenFile: nil), "kc")
+        XCTAssertEqual(try TokenSource.resolve(stored: { "kc" }, environment: ["ASANA_PAT": "  "], tokenFile: nil), "kc", "blank env is no source")
+        XCTAssertNil(try TokenSource.resolve(stored: { nil }, environment: [:], tokenFile: nil))
     }
 
-    func testTokenSourceKeychainErrorFallsThrough() throws {
+    func testTokenSourceStoreIsNotConsultedWhenAnExplicitSourceIsGiven() throws {
+        final class Probe: @unchecked Sendable { var asked = false }
+        let probe = Probe()
+        XCTAssertEqual(try TokenSource.resolve(stored: { probe.asked = true; return "kc" }, environment: ["ASANA_PAT": "env"], tokenFile: nil), "env")
+        XCTAssertFalse(probe.asked, "the store is not read when ASANA_PAT is set")
+    }
+
+    func testTokenSourceStoreErrorFallsThrough() throws {
         struct Boom: Error {}
-        XCTAssertEqual(try TokenSource.resolve(keychain: { throw Boom() }, environment: ["ASANA_PAT": "env"], tokenFile: nil), "env")
-        XCTAssertThrowsError(try TokenSource.resolve(keychain: { nil }, environment: [:], tokenFile: "/nonexistent/token"))
+        XCTAssertNil(try TokenSource.resolve(stored: { throw Boom() }, environment: [:], tokenFile: nil))
+        XCTAssertThrowsError(try TokenSource.resolve(stored: { "kc" }, environment: [:], tokenFile: "/nonexistent/token"),
+                             "an explicitly named file that cannot be read is an error, not a fallback")
     }
 }

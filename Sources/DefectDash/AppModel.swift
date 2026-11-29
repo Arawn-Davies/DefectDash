@@ -19,17 +19,38 @@ final class AppModel {
     var lastTimings: [(phase: String, seconds: TimeInterval)] = []
 
     let settings: Settings
-    let keychain: KeychainStore
+    let tokenStore: TokenFileStore
     private let pipeline: RefreshPipeline
     private var timer: Task<Void, Never>?
 
-    init(settings: Settings = .shared, keychain: KeychainStore = KeychainStore(), git: GitRunning = ProcessGitRunner()) {
-        self.settings = settings
-        self.keychain = keychain
-        self.pipeline = RefreshPipeline(git: git)
+    /// Boards with a source configured; re-read on every refresh, so a Settings change shows up straight away.
+    var availableBoards: [BoardView]
+    /// The board on screen. Persisted, so the app (and the terminal UI) reopen on it.
+    var board: BoardView {
+        didSet { settings.boardView = board }
     }
 
+    init(settings: Settings = .shared, tokenStore: TokenFileStore = TokenFileStore(), git: GitRunning = ProcessGitRunner()) {
+        self.settings = settings
+        self.tokenStore = tokenStore
+        self.pipeline = RefreshPipeline(git: git)
+        self.availableBoards = settings.availableBoards
+        self.board = settings.boardView
+    }
+
+    /// The items of the board on screen.
+    var boardItems: [WorkItem] { board.items(items) }
+
+    /// Needs-you count across every board: the menu-bar badge must not hide the board you are not looking at.
     var needsYouCount: Int { items.filter(\.needsYou).count }
+
+    func needsYouCount(on board: BoardView) -> Int { board.items(items).filter(\.needsYou).count }
+
+    private func reloadBoards() {
+        availableBoards = settings.availableBoards
+        let resolved = BoardView.resolve(board, available: availableBoards)
+        if resolved != board { board = resolved }
+    }
 
     /// First refresh now, then one every `settings.refreshMinutes`. Calling it again restarts the timer.
     func start() {
@@ -55,12 +76,13 @@ final class AppModel {
         isRefreshing = true
         needsSettings = false   // re-raised below if the token or section is still missing/rejected
         defer { isRefreshing = false }
+        reloadBoards()
 
         let token: String?
         do {
-            token = try keychain.load()
+            token = try tokenStore.load()
         } catch {
-            banner = "Keychain: \(error)"
+            banner = "\(error)"
             needsSettings = true
             return
         }
@@ -69,16 +91,16 @@ final class AppModel {
             needsSettings = true
             return
         }
-        let sectionGid = settings.sectionGid
-        guard !sectionGid.isEmpty else {
-            banner = "No Asana section configured. Set the section gid in Settings."
+        guard settings.hasTicketSource else {
+            banner = "Nothing to list. Set a defects section gid or support project gids in Settings."
             needsSettings = true
             return
         }
 
         do {
-            let result = try await pipeline.run(token: token, sectionGid: sectionGid, worktreesRoot: settings.worktreesRoot,
-                                                matchSystems: Set(settings.matchSystems), board: settings.board)
+            let result = try await pipeline.run(token: token, sectionGid: settings.sectionGid, worktreesRoot: settings.worktreesRoot,
+                                                matchSystems: Set(settings.matchSystems), board: settings.board,
+                                                support: settings.support)
             me = result.me
             items = result.items
             otherWorktrees = result.otherWorktrees

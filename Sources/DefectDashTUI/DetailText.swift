@@ -8,7 +8,7 @@ struct StyledLine {
 
 /// Builds the right-hand pane as wrapped, styled lines.
 enum DetailText {
-    static func lines(for item: WorkItem, width: Int, now: Date = Date()) -> [StyledLine] {
+    static func lines(for item: WorkItem, attachments: [AsanaAttachment]? = nil, width: Int, now: Date = Date()) -> [StyledLine] {
         let d = item.defect
         let w = max(10, width)
         var out: [StyledLine] = []
@@ -25,18 +25,18 @@ enum DetailText {
         }
 
         // Header
-        out.append(StyledLine(text: TextLayout.truncate("\(TUIFormat.bug(d.bugNumber))  \(d.displayTitle)", width: w), style: .bold))
+        out.append(StyledLine(text: TextLayout.truncate("\(d.displayReference)  \(d.displayTitle)", width: w), style: .bold))
         if d.displayTitle != d.title { wrapped(d.title, style: .dimmed) }
         let tags = item.flags.labels + (item.needsYou ? ["NEEDS YOU"] : [])
         if !tags.isEmpty { wrapped(tags.joined(separator: "  "), style: .fg(.red, bold: true)) }
         var fields: [String] = []
         if let s = d.statusLabel { fields.append("Status \(s)") }
-        fields.append("Awaiting \(d.awaitingLabel ?? "unset")")
+        fields.append("\(d.isSupport ? "Customer" : "Awaiting") \(d.awaitingLabel ?? "unset")")
         fields.append("Assignee \(d.assignee?.name ?? "unassigned")")
         if let due = d.dueOn { fields.append("Due \(TUIFormat.day(due))") }
-        if let c = d.classification { fields.append("Classification \(c)") }
+        if let c = d.classification { fields.append("\(d.isSupport ? "Type" : "Classification") \(c)") }
         if let s = d.sprint { fields.append("Sprint \(s)") }
-        if let p = d.notes.priority { fields.append("Priority \(p)") }
+        if let p = d.priority ?? d.notes.priority { fields.append("Priority \(p)") }
         fields.append("Group \(item.group.rawValue). \(item.group.title)")
         wrapped(fields.joined(separator: "   "), style: .dimmed)
         if let link = d.permalink { wrapped(link, style: .fg(.blue)) }
@@ -51,6 +51,18 @@ enum DetailText {
                 let when = repo.lastCommitAt.map { " \(TUIFormat.dateTime($0))" } ?? ""
                 wrapped("\(repo.label)  \(repo.branch ?? "detached")  \(TUIFormat.repoSummary(repo, now: now))\(when)\(commit)",
                         style: repo.error == nil ? .plain : .fg(.red), indent: 2)
+            }
+        }
+
+        // Attachments (only once fetched; `i` fetches them)
+        if let attachments {
+            section(attachments.isEmpty ? "Attachments: none" : "Attachments (\(attachments.count))")
+            for a in attachments {
+                var parts = [a.name]
+                if let size = a.size { parts.append(TUIFormat.bytes(size)) }
+                if a.looksLikeImage { parts.append("image · i to view") }
+                else if let kind = a.resourceSubtype, kind != "asana" { parts.append(kind) }
+                wrapped(parts.joined(separator: " · "), style: a.looksLikeImage ? .plain : .dimmed, indent: 2)
             }
         }
 
@@ -91,8 +103,6 @@ enum DetailText {
 }
 
 enum TUIFormat {
-    static func bug(_ n: Int?) -> String { n.map { "BUG-\($0)" } ?? "—" }
-
     static func shortAge(_ date: Date, now: Date = Date()) -> String {
         let seconds = max(0, now.timeIntervalSince(date))
         switch seconds {
@@ -100,6 +110,14 @@ enum TUIFormat {
         case ..<86_400: return "\(Int(seconds / 3600))h"
         case ..<(14 * 86_400): return "\(Int(seconds / 86_400))d"
         default: return "\(Int(seconds / (7 * 86_400)))w"
+        }
+    }
+
+    static func bytes(_ n: Int) -> String {
+        switch n {
+        case ..<1024: "\(n) B"
+        case ..<(1024 * 1024): "\(n / 1024) KB"
+        default: String(format: "%.1f MB", Double(n) / (1024 * 1024))
         }
     }
 

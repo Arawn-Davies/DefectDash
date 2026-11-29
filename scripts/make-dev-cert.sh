@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Create a self-signed code-signing certificate "DefectDash Dev" in the login keychain and trust it for
-# code signing. Builds then sign with a stable identity, so the Keychain's "Always Allow" for the Asana
-# token survives rebuilds and upgrades (an ad-hoc signature changes with every build and is not
-# remembered). macOS will ask for your login password once, when the trust setting is written.
+# code signing. Builds then sign with a stable identity instead of a per-build ad-hoc one. Optional: the
+# app no longer keeps anything in the Keychain, so nothing depends on it. macOS will ask for your login
+# password once, when the trust setting is written.
 #
 # Usage: scripts/make-dev-cert.sh [name]   (default name: DefectDash Dev)
 set -euo pipefail
@@ -48,8 +48,8 @@ if ! codesign --force --sign "$name" "$work/probe0" 2>/dev/null; then
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s "$keychain"
 fi
 
-# Optionally trust it for code signing. Trust is NOT required: the Keychain access list matches the signing
-# certificate itself, and scripts/sign.sh only needs the identity to exist. Trust settings need a GUI
+# Optionally trust it for code signing. Trust is NOT required: scripts/sign.sh only needs the identity to
+# exist. Trust settings need a GUI
 # authorisation dialog, so over SSH this step fails harmlessly.
 if security add-trusted-cert -p codeSign -k "$keychain" "$work/cert.pem" 2>/dev/null; then
   echo "trusted \"$name\" for code signing"
@@ -61,8 +61,7 @@ fi
 cp /usr/bin/true "$work/probe"
 if codesign --force --sign "$name" "$work/probe" 2>/dev/null; then
   echo "identity \"$name\" is ready: codesign can sign with it"
-  echo "next: make app / make tui / scripts/release.sh sign with it automatically; re-import the token once with"
-  echo "      make import-pat PAT_FILE=<path>  so the Keychain item's access list names the signed app."
+  echo "next: make app / make tui / scripts/release.sh sign with it automatically"
 else
   echo "identity \"$name\" exists but codesign cannot use it (errSecInternalComponent?); re-run to set the key's partition list" >&2
   exit 1

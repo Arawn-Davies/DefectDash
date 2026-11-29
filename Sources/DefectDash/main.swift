@@ -1,8 +1,8 @@
 import Foundation
 import DefectDashCore
 
-/// `DefectDash --import-pat <path>`: read the token file and store it in the Keychain.
-/// The token itself is never printed, in success or failure.
+/// `DefectDash --import-pat <path>`: read the given file and store the token where the app and the terminal UI
+/// read it (`TokenFileStore.defaultURL`, mode 0600). The token itself is never printed, in success or failure.
 func importPAT(from path: String) -> Int32 {
     let expanded = (path as NSString).expandingTildeInPath
     let contents: String
@@ -17,13 +17,14 @@ func importPAT(from path: String) -> Int32 {
         FileHandle.standardError.write(Data("error: \(expanded) is empty\n".utf8))
         return 1
     }
+    let store = TokenFileStore()
     do {
-        try KeychainStore().save(token)
+        try store.save(token)
     } catch {
         FileHandle.standardError.write(Data("error: \(error)\n".utf8))
         return 1
     }
-    print("Stored Asana PAT in Keychain.")
+    print("Stored Asana PAT in \(store.url.path) (mode 0600).")
     return 0
 }
 
@@ -43,14 +44,17 @@ if arguments.contains("--once") {
         await model.refresh()
         if let banner = model.banner { print("banner: \(banner)") }
         print("me: \(model.me?.name ?? "-")")
-        for group in Tier.allCases {
-            let items = model.items.filter { $0.group == group }
-            print("\(group.rawValue). \(group.title): \(items.count)")
-            for item in items {
-                let bug = item.defect.bugNumber.map { "BUG-\($0)" } ?? "(no bug)"
-                let wts = item.worktrees.map(\.relativePath).joined(separator: ", ")
-                let tags = (item.flags.labels + (item.needsYou ? ["NEEDS YOU"] : [])).joined(separator: " ")
-                print("   \(bug) \(item.defect.title) [\(wts)] \(tags)")
+        for board in model.availableBoards {
+            print("== \(board.title)")
+            for group in Tier.allCases {
+                let items = board.items(model.items).filter { $0.group == group }
+                print("\(group.rawValue). \(group.title): \(items.count)")
+                for item in items {
+                    let bug = item.defect.displayReference
+                    let wts = item.worktrees.map(\.relativePath).joined(separator: ", ")
+                    let tags = (item.flags.labels + (item.needsYou ? ["NEEDS YOU"] : [])).joined(separator: " ")
+                    print("   \(bug) \(item.defect.title) [\(wts)] \(tags)")
+                }
             }
         }
         print("other worktrees: \(model.otherWorktrees.count)")

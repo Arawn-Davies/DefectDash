@@ -7,9 +7,9 @@ enum Fixtures {
     static let T = Date(timeIntervalSince1970: 1_793_700_000)
 
     static func defect(_ bug: Int, status: Int? = 3, awaiting: Awaiting? = .ours, assignee: String? = "100",
-                       title: String? = nil, events: [ActivityEvent] = []) -> Defect {
+                       title: String? = nil, sourceGid: String? = nil, events: [ActivityEvent] = []) -> Defect {
         Defect(gid: "g\(bug)", bugNumber: bug, title: title ?? "[BUG-\(bug)] Title \(bug)", workbenchName: "Follow up of BUG-\(bug)",
-               permalink: "https://app.asana.com/0/1/g\(bug)", sourceGid: nil, status: status,
+               permalink: "https://app.asana.com/0/1/g\(bug)", sourceGid: sourceGid, status: status,
                statusLabel: status.map { "\($0) · S" }, awaiting: awaiting, awaitingLabel: awaiting == .ours ? "Vendor" : "Client",
                classification: nil, sprint: nil, assignee: assignee.map { AsanaUserRef(gid: $0, name: "Dev One") },
                dueOn: nil, modifiedAt: T, notes: DefectNotes.parse("Expected result::\nworks\n\nActual result::\nbroken\n"),

@@ -26,7 +26,7 @@ struct DetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(Format.bug(defect.bugNumber)).font(.system(.title2, design: .monospaced)).bold()
+                Text(defect.displayReference).font(.system(.title2, design: .monospaced)).bold()
                 Text(defect.displayTitle).font(.title2)
             }
             if defect.displayTitle != defect.title {
@@ -44,12 +44,12 @@ struct DetailView: View {
             .font(.callout)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
                 field("Status", defect.statusLabel)
-                field("Awaiting", defect.awaitingLabel)
-                field("Classification", defect.classification)
+                field(defect.isSupport ? "Customer" : "Awaiting", defect.awaitingLabel)
+                field(defect.isSupport ? "Type" : "Classification", defect.classification)
                 field("Assignee", defect.assignee?.name)
                 field("Due", defect.dueOn.map(Format.day))
                 field("Sprint", defect.sprint)
-                field("Priority", defect.notes.priority)
+                field("Priority", defect.priority ?? defect.notes.priority)
                 field("Tier", "\(item.group.rawValue). \(item.group.title)")
             }
             .font(.callout)

@@ -180,6 +180,63 @@ final class AsanaClientTests: XCTestCase {
         XCTAssertEqual(StubURLProtocol.state.requests.count, 2)
     }
 
+    func testAttachmentsDecodeAndFlagImages() async throws {
+        let body = try fixture("attachments")
+        StubURLProtocol.state.handler = { request in
+            request.url!.path.hasSuffix("/tasks/1/attachments") ? (200, [:], body) : (404, [:], Data())
+        }
+        let client = makeClient()
+        let attachments = try await client.attachments(forTask: "1")
+        XCTAssertEqual(attachments.map(\.gid), ["7001", "7002", "7003"])
+        XCTAssertEqual(attachments.map(\.looksLikeImage), [true, false, false])
+        XCTAssertEqual(attachments[0].size, 48213)
+        XCTAssertEqual(attachments[0].downloadUrl, "https://assets.stub.test/a/7001/pantry-screen.png?e=1768000000&t=abc")
+        XCTAssertNil(attachments[2].downloadUrl)
+        XCTAssertEqual(attachments[2].resourceSubtype, "external")
+        let request = try XCTUnwrap(StubURLProtocol.state.requests.first)
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertTrue(request.url!.query!.contains("download_url"))
+    }
+
+    func testMergedAttachmentsDropExternalCopiesAndDuplicates() {
+        func att(_ gid: String, _ name: String, download: Bool, subtype: String = "asana") -> AsanaAttachment {
+            AsanaAttachment(gid: gid, name: name, downloadUrl: download ? "https://assets.stub.test/\(gid)" : nil, viewUrl: nil,
+                            resourceSubtype: subtype, size: nil)
+        }
+        let report = [att("1", "evidence.jpeg", download: true)]
+        let followUp = [att("2", "evidence.jpeg", download: false, subtype: "external"),
+                        att("3", "retest.png", download: true),
+                        att("4", "Design doc", download: false, subtype: "gdrive"),
+                        att("1", "evidence.jpeg", download: true)]
+        XCTAssertEqual(AsanaAttachment.merged([report, followUp]).map(\.gid), ["1", "3", "4"])
+        XCTAssertEqual(AsanaAttachment.merged([followUp]).map(\.gid), ["2", "3", "4", "1"].filter { $0 != "2" },
+                       "the external copy goes even when the real upload comes later")
+        XCTAssertEqual(AsanaAttachment.merged([[att("9", "link", download: false, subtype: "external")]]).map(\.gid), ["9"],
+                       "an external-only entry stays listed")
+    }
+
+    func testDownloadSendsNoBearerToken() async throws {
+        let bytes = Data([0x89, 0x50, 0x4E, 0x47])
+        StubURLProtocol.state.handler = { _ in (200, [:], bytes) }
+        let client = makeClient()
+        let data = try await client.download(URL(string: "https://assets.stub.test/a/7001/pantry-screen.png?t=abc")!)
+        XCTAssertEqual(data, bytes)
+        let request = try XCTUnwrap(StubURLProtocol.state.requests.first)
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(request.httpMethod, "GET")
+    }
+
+    func testDownloadFailureThrowsHTTPError() async throws {
+        StubURLProtocol.state.handler = { _ in (403, [:], Data("expired".utf8)) }
+        let client = makeClient()
+        do {
+            _ = try await client.download(URL(string: "https://assets.stub.test/a/7001/x.png")!)
+            XCTFail("expected throw")
+        } catch let error as AsanaError {
+            XCTAssertEqual(error, .http(403, "download failed"))
+        }
+    }
+
     func testStoriesDecodeEnumChange() async throws {
         try installAllRoutes()
         let client = makeClient()

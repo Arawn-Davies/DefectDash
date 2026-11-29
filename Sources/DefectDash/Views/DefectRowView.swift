@@ -15,7 +15,7 @@ struct DefectRowView: View {
                 .frame(width: 3)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(Format.bug(item.defect.bugNumber))
+                    Text(item.defect.displayReference)
                         .font(.system(.body, design: .monospaced)).bold()
                     Text(item.defect.displayTitle)
                         .lineLimit(1)

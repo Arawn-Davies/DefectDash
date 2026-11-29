@@ -40,6 +40,47 @@ the values in brackets are the defaults.
   worktree. Worktrees are matched to defects by `bug-NNN` in the directory
   path or branch name (`fix/bug-101`, `bug-013/foo`, `fix-bug-004`, …).
 
+### Support boards
+
+Alongside the defects section, or instead of it, DefectDash can list the
+open tasks of one or more support projects ("Support boards" in Settings).
+A task that sits in several of those projects, say a per-customer board and
+an all-customers board, is listed once.
+
+With both configured, defects and support tickets are two separate lists.
+Switch with the **Defects / Support** control in the toolbar (⌘1 / ⌘2), from
+the menu-bar item, which shows each board's needs-you count, or with `b` in
+the terminal UI. The menu-bar badge counts both boards. The last board shown
+is remembered, by the app and the terminal UI alike.
+
+Each ticket needs:
+
+- a reference with a zero-padded number, from a text field (`Reference`) or
+  a leading `[CR-00004]` in the task name. Any alphabetic prefix works
+  (`BUG-00003`, `CR-00004`, `RPT-00011`).
+- a named status field (`Status`). Statuses listed as "customer replied"
+  (`Responded`) put the ticket in **Needs you**; "with the customer or
+  parked" (`Waiting`, `On Hold`) put it **With the other side**; "closed"
+  (`Closed`) put it in **Closed on the board**. Anything else is on your
+  side.
+- an environment field (`Environment`; several may be given, the first
+  non-empty one wins) naming the customer system. Its leading word picks the
+  worktree system directory: `acme`, `acme-staging` and `Acme (Live)` all
+  mean `Acme` or `AcmeSystem`. Map other names explicitly, e.g.
+  `acme=LegacySystem`.
+
+Reference numbers repeat across customers, so a ticket matches a worktree
+only in its own system and only with the same padded reference:
+`fix/bug-00003`, `hotfix/bug-00003-oven`, `fix/cr-00004-menu`. A word that
+stands for a prefix in worktree names can be aliased (`change=CR` matches
+`change/00004-menu`). A worktree named after a support reference never
+joins a defect, so `fix/bug-00002` is not taken for defect `BUG-2`.
+
+On a support board only a comment by someone else, or a "customer replied"
+status, counts as news: field rules, due-date changes and authorless SLA
+notices do not. Tickets assigned to a listed queue assignee (a triage bot,
+say) count as unassigned.
+
 ## Requirements
 
 - macOS 15 or later, Xcode 27 command-line toolchain (Swift 6.4).
@@ -82,8 +123,9 @@ open /Applications/DefectDash.app
 ```
 
 On first launch the Settings sheet opens: paste your Asana token, set the
-section gid and board vocabulary (below), save. macOS asks once whether the
-app may read the token from the Keychain; choose **Always Allow**.
+section gid and board vocabulary (below), save. The token is written to
+`~/Library/Application Support/io.github.arawn-davies.defectdash/asana-pat`
+with mode 0600; nothing asks for permission, then or later.
 
 ## Build and run
 
@@ -95,12 +137,12 @@ make run         # make app, then open the bundle
 
 ## One-time setup
 
-### 1. Code-signing certificate (recommended when building yourself)
+### 1. Code-signing certificate (optional)
 
-Ad-hoc signatures change on every build, so the Keychain would ask for
-permission to read the Asana token after each rebuild, and "Always Allow"
-does not stick. A self-signed certificate gives the binaries a stable
-identity:
+Builds are ad-hoc signed unless a self-signed certificate is available, in
+which case they carry a stable identity across rebuilds. Nothing in the app
+depends on it any more (the token is not in the Keychain), so skip this
+unless you want the stable identity:
 
 ```sh
 scripts/make-dev-cert.sh      # creates and trusts "DefectDash Dev" in the login keychain
@@ -125,17 +167,29 @@ make app
 make import-pat PAT_FILE=~/asana-token.txt
 ```
 
-The binary reads the file itself and stores the token in the login Keychain
-(service `io.github.arawn-davies.defectdash`, account `asana-pat`). The token
-is never printed, logged or written anywhere else, and it is not part of
-this repository.
+The binary reads the file itself and writes the token to
+`~/Library/Application Support/io.github.arawn-davies.defectdash/asana-pat`
+(directory 0700, file 0600). The token is never printed, logged or written
+anywhere else, and it is not part of this repository. **Remove token** in
+Settings deletes the file.
+
+Why a file and not the Keychain: a login-keychain item is gated by an
+access list keyed on the reading binary's code hash, so every rebuild,
+every upgrade and the separate terminal binary trigger an "allow access"
+dialog, "Always Allow" covers one build only, and over SSH the dialog cannot
+appear at all. The Data Protection keychain avoids that but needs an
+Apple-issued signing certificate. A 0600 file is readable by exactly the
+processes that can already read your SSH keys.
 
 ### 3. Settings
 
 Gear icon in the toolbar (or the menu-bar item):
 
 - Asana token (**Test** calls `/users/me` and shows your name).
-- Section gid of the defects list, and optionally the project gid.
+- Section gid of the defects list, and optionally the project gid. Leave
+  the section empty to use support boards only.
+- Support boards: project gids, field names, the three status lists,
+  environment and worktree-name aliases, queue assignees (see above).
 - Board vocabulary: ticket prefix, field names, status numbers, the two
   "awaiting" labels, the optional relay regex (see above).
 - Worktrees root and, optionally, which systems may match defects
@@ -144,8 +198,10 @@ Gear icon in the toolbar (or the menu-bar item):
 
 ## Groups
 
-1. **Needs you** — awaiting your side and the other side has acted since
-   your last Asana action or last commit on the matched worktree.
+1. **Needs you** — assigned to you, awaiting your side, and the other side
+   has acted since your last Asana action or last commit on the matched
+   worktree. A matching worktree alone does not make a defect yours; one
+   assigned to someone else stays under their group with the `NEEDS YOU` tag.
 2. **Yours, in hand** — assigned to you, nothing new from the other side.
 3. **Unassigned, on our side**
 4. **Someone else's** (dimmed)
@@ -168,17 +224,33 @@ defectdash
 ```
 
 It reads the same settings as the app (defaults domain
-`io.github.arawn-davies.defectdash`) and the same Keychain token. When the
-login keychain is locked, as it usually is over SSH, set `ASANA_PAT` in the
-environment or pass `--token-file <path>`.
+`io.github.arawn-davies.defectdash`) and the same stored token, so it works
+over SSH with no prompts. `ASANA_PAT` in the environment or
+`--token-file <path>` override the stored token.
 
 Layout: grouped list on the left, detail on the right, status and key hints
 at the bottom. Keys: `j`/`k` move, `Enter` focuses the detail, `J`/`K` or
-PgUp/PgDn scroll it, `1`–`6` jump to a group, `/` filter, `d` toggle dimmed
+PgUp/PgDn scroll it, `1`–`6` jump to a group, `b` switch between the
+defects and support boards, `/` filter, `d` toggle dimmed
 groups, `O` show other worktrees, `r` refresh, `o` open in Asana, `f` reveal
 in Finder, `t` open in the configured terminal, `c` copy the worktree path,
 `z` zoom the focused pane to full width, `y` copy the detail text, `?` help,
 `q` quit. `o`/`f`/`t`/`c`/`y` act on the machine running `defectdash`.
+
+### Attached images
+
+`i` opens the images attached to the selected defect in the detail pane:
+the tester's screenshots, files dropped on the task, and pictures pasted
+into the description or a comment, from the defect's own task and the
+report it follows up. `i`/`n` step forward, `p` back, `O` hands the image to
+the default app, `Esc` closes. The picture is drawn by the terminal through
+the kitty graphics protocol or iTerm2's inline images, so it works over SSH
+and involves no GPU work in `defectdash`. Terminal.app has neither; it shows
+a note and `O` still works. `DEFECTDASH_IMAGES=kitty|iterm2|none` overrides
+detection. Images are fetched on demand, decoded with ImageIO and downscaled
+to at most 1600 px on the longer side; nothing is written to disk unless
+you press `O`, which saves a PNG under
+`~/Library/Caches/io.github.arawn-davies.defectdash/images/`.
 
 Selecting text with the mouse in a two-pane layout grabs whole rows across
 both panes, because terminal selection is row-based. Press `z` to zoom the

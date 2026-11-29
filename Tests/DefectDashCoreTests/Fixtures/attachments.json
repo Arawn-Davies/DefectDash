@@ -1,0 +1,29 @@
+{
+  "data": [
+    {
+      "gid": "7001",
+      "name": "pantry-screen.png",
+      "download_url": "https://assets.stub.test/a/7001/pantry-screen.png?e=1768000000&t=abc",
+      "view_url": "https://assets.stub.test/a/7001/pantry-screen.png?e=1768000000&t=abc",
+      "resource_subtype": "asana",
+      "size": 48213
+    },
+    {
+      "gid": "7002",
+      "name": "shopping-list.csv",
+      "download_url": "https://assets.stub.test/a/7002/shopping-list.csv?e=1768000000&t=def",
+      "view_url": "https://assets.stub.test/a/7002/shopping-list.csv?e=1768000000&t=def",
+      "resource_subtype": "asana",
+      "size": 912
+    },
+    {
+      "gid": "7003",
+      "name": "Design notes",
+      "download_url": null,
+      "view_url": "https://docs.stub.test/d/7003",
+      "resource_subtype": "external",
+      "size": null
+    }
+  ],
+  "next_page": null
+}

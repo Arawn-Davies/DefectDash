@@ -28,10 +28,6 @@ enum Format {
         return parts.compactMap { $0.first }.map(String.init).joined().uppercased()
     }
 
-    static func bug(_ number: Int?) -> String {
-        number.map { "BUG-\($0)" } ?? "—"
-    }
-
     /// "● +1/-0" style chip text for one repo state.
     static func repoSummary(_ repo: RepoState) -> String {
         var parts: [String] = []
